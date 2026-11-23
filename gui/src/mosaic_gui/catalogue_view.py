@@ -235,11 +235,14 @@ def _detail(item, params):
     if item is None:
         return [html.P('Choose a matching item to see its details.')]
     capabilities = params['mode'] == 'capabilities'
-    contents = [
-        html.H2(_label(item['id'])), html.Code(item['id']), html.P(item['description']),
-    ]
+    metadata = [html.Dt('Identifier'), html.Dd(html.Code(item['id']))]
     if capabilities and item['inputs']:
-        contents.append(html.Dl([html.Dt('Semantic inputs'), html.Dd(', '.join(item['inputs']))]))
+        metadata.extend([html.Dt('Semantic inputs'), html.Dd(', '.join(item['inputs']))])
+    contents = [
+        html.H2(_label(item['id'])),
+        html.P(item['description']),
+        html.Dl(metadata),
+    ]
     heading = 'Referencing skills' if capabilities else 'Declared capabilities'
     contents.append(html.H3(f'{heading} ({item["reference_count"]:,})'))
     if not item['reference_count']:
@@ -265,10 +268,11 @@ def _detail(item, params):
             requirement_heading = requirement
         key = reference['id']
         if reference['defined']:
+            label = [html.Strong(_label(key))]
+            if capabilities:
+                label.append(html.Small(requirement))
             contents.append(_button(
-                'open-skill' if capabilities else 'open-capability', key,
-                [html.Span([html.Strong(_label(key)), html.Code(key)]), html.Small(requirement)]
-                if capabilities else [html.Span([html.Strong(_label(key)), html.Code(key)])],
+                'open-skill' if capabilities else 'open-capability', key, label,
             ))
         else:
             contents.append(html.Div([html.Code(key), html.Small('Missing definition')], className='catalogue-row catalogue-warning'))
@@ -321,7 +325,7 @@ def _render(state, result):
             'capability' if references == 1 else 'capabilities'
         )
         rows.append(_button('select', key, [
-            html.Span([html.Strong(_label(key)), html.Code(key)]),
+            html.Strong(_label(key)),
             html.Small(f'{references:,} {label}', className='catalogue-warning' if not references else ''),
         ], active=key == (selected or {}).get('id')))
     inventory_pane = html.Section([

@@ -79,7 +79,6 @@ button.catalogue-row[aria-pressed="true"] {
   font-weight: 650;
 }
 .catalogue-row small, .catalogue-row > code { flex-shrink: 0; }
-.catalogue-row strong + code { display: block; }
 .catalogue-browser code { color: var(--mosaic-primary); overflow-wrap: anywhere; }
 .catalogue-paging {
   display: flex;
