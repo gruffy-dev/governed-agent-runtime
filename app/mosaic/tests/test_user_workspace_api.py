@@ -146,8 +146,18 @@ class TestUserWorkspaceApi(unittest.TestCase):
                     'provider_type': 'inventory',
                     'transport': 'streamable_http',
                     'header_strategy': 'ada_request_context',
-                    'base_url': 'https://mcp.example.com/mcp',
+                    'base_url': 'https://synthetic-user:synthetic-value@mcp.example.com/mcp'
+                    '?setting=synthetic-query#synthetic-fragment',
                     'allowed_tool_names': ['objects_list'],
+                    'routing': {'mode': 'target_independent'},
+                },
+                {
+                    'provider_name': 'unrelated-mcp',
+                    'provider_type': 'inventory',
+                    'transport': 'streamable_http',
+                    'header_strategy': 'ada_request_context',
+                    'base_url': 'https://mcp.example.com/unrelated',
+                    'allowed_tool_names': ['unrelated_tool'],
                     'routing': {'mode': 'target_independent'},
                 },
             ],
@@ -362,7 +372,10 @@ class TestUserWorkspaceApi(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.headers['cache-control'], 'no-store')
         self.assertNotIn('Private synthetic instruction.', response.text)
-        self.assertNotIn('mcp.example.com', response.text)
+        self.assertNotIn('synthetic-value', response.text)
+        self.assertNotIn('synthetic-query', response.text)
+        self.assertNotIn('synthetic-fragment', response.text)
+        self.assertNotIn('unrelated-mcp', response.text)
         snapshot = response.json()
         self.assertEqual(snapshot['revision'], self.snapshot.commit_sha)
         self.assertEqual(snapshot['domains'], {'inventory': 2, 'storage': 1})
@@ -374,6 +387,11 @@ class TestUserWorkspaceApi(unittest.TestCase):
         self.assertEqual(binding['provider_type'], 'inventory')
         self.assertEqual(binding['tool_name'], 'objects_list')
         self.assertTrue(binding['read_only'])
+        self.assertEqual(binding['endpoints'], [{
+            'name': 'inventory-mcp',
+            'url': 'https://mcp.example.com/mcp',
+            'routing_mode': 'target_independent',
+        }])
         self.assertEqual(binding['result']['output_field'], 'object_count')
         self.assertEqual(binding['result']['json_pointer'], '/items')
         self.assertEqual(binding['result']['maximum_collection_items'], 100)

@@ -119,6 +119,16 @@ button.catalogue-row[aria-pressed="true"] {
 .catalogue-configuration-body { padding: 0 .75rem .65rem; }
 .catalogue-binding + .catalogue-binding { border-top: 1px solid var(--mosaic-border); }
 .catalogue-binding > summary { padding-inline: 0; }
+.catalogue-endpoints > summary { padding-inline: 0; font-weight: 600; }
+.catalogue-endpoint-list {
+  list-style: none;
+  margin: 0;
+  padding: .15rem .65rem;
+  border-inline-start: 2px solid var(--mosaic-border);
+}
+.catalogue-endpoint-list li { padding-block: .35rem; }
+.catalogue-endpoint-list small { margin-inline-start: .5rem; color: var(--mosaic-text-secondary); }
+.catalogue-endpoint-list code { display: block; }
 .catalogue-detail .catalogue-argument-mappings {
   display: block;
   padding-block: .2rem;

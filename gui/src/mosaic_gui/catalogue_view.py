@@ -251,6 +251,19 @@ def _binding_details(binding):
             html.Dt('Access'), html.Dd('Read-only' if binding['read_only'] else 'May write'),
         ]),
     ]
+    endpoints = binding.get('endpoints', ())
+    if endpoints:
+        contents.append(html.Details([
+            html.Summary(f'MCP endpoints ({len(endpoints)})'),
+            html.Ul([
+                html.Li([
+                    html.Strong(endpoint['name']),
+                    html.Small(_label(endpoint['routing_mode'].replace('_', ' '))),
+                    html.Code(endpoint['url']),
+                ])
+                for endpoint in endpoints
+            ], className='catalogue-endpoint-list'),
+        ], className='catalogue-endpoints'))
     if binding['arguments']:
         arguments = []
         for argument in binding['arguments']:

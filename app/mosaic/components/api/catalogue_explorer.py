@@ -1,4 +1,5 @@
 from collections import Counter, defaultdict
+from urllib.parse import urlsplit, urlunsplit
 
 from ...models.capabilities.capability import Capability
 from ...models.skills.skill_catalogue_snapshot import SkillCatalogueSnapshot
@@ -16,6 +17,17 @@ class CatalogueExplorer:
         """
         self._revision = snapshot.commit_sha
         runtime = snapshot.capability_runtime_snapshot
+        self._endpoints = defaultdict(list)
+        if runtime is not None:
+            for provider in sorted(runtime.providers, key=lambda item: item.provider_name):
+                url = urlsplit(str(provider.base_url))
+                endpoint = {
+                    'name': provider.provider_name,
+                    'url': urlunsplit((url.scheme, url.netloc.rsplit('@', 1)[-1], url.path, '', '')),
+                    'routing_mode': provider.routing.mode,
+                }
+                for tool_name in provider.allowed_tool_names:
+                    self._endpoints[provider.provider_type, tool_name].append(endpoint)
         self._capability_definitions = {
             capability.name: capability
             for capability in sorted(runtime.capabilities, key=lambda item: item.name)
@@ -140,8 +152,7 @@ class CatalogueExplorer:
             'selected': detail,
         }
 
-    @staticmethod
-    def _describe_bindings(capability: Capability) -> list[dict]:
+    def _describe_bindings(self, capability: Capability) -> list[dict]:
         """
         Project the selected capability's mapping and result-processing metadata.
 
@@ -159,6 +170,7 @@ class CatalogueExplorer:
                 'tool_name': binding.tool_name,
                 'priority': binding.priority,
                 'read_only': binding.read_only,
+                'endpoints': self._endpoints.get((binding.provider_type, binding.tool_name), ()),
                 'arguments': [
                     {
                         'tool_argument_name': argument.tool_argument_name,
