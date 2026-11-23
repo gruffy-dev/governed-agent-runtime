@@ -310,16 +310,24 @@ def _binding_details(binding):
                 if source == 'template' and template:
                     notes.append('Inputs: ' + inputs)
             patterns = argument.get('semantic_argument_patterns', {})
+            examples = argument.get('pattern_examples', {})
             other_inputs = [name for name in argument['validated_inputs'] if name not in patterns]
             if other_inputs:
                 notes.append('Validates ' + ', '.join(other_inputs))
+            validation = []
+            for name, pattern in patterns.items():
+                if samples := examples.get(name):
+                    validation.append(html.Small([
+                        'Examples for ', html.Code(name),
+                        *[html.Code(sample, className='catalogue-regex-example') for sample in samples],
+                    ]))
+                validation.append(html.Small([html.Code(name), ' matches ', html.Code(pattern)]))
             arguments.append(html.Div([
                 html.Dt(html.Code(argument['tool_argument_name'])),
                 html.Dd([
                     *mapping,
                     html.Small(' · '.join(notes)),
-                    *[html.Small([html.Code(name), ' matches ', html.Code(pattern)])
-                      for name, pattern in patterns.items()],
+                    *validation,
                 ]),
             ]))
         contents.extend([

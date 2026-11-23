@@ -1,3 +1,4 @@
+import re
 import unittest
 from datetime import UTC, datetime
 from pathlib import Path
@@ -437,6 +438,9 @@ class TestUserWorkspaceApi(unittest.TestCase):
         )
         semantic, fixed, template = binding['arguments']
         self.assertEqual(semantic['semantic_argument_patterns'], {'scope': 'synthetic-[a-z]+'})
+        examples = semantic['pattern_examples']['scope']
+        self.assertEqual(len(set(examples)), 3)
+        self.assertTrue(all(re.fullmatch(r'synthetic-[a-z]+', value) for value in examples))
         self.assertEqual(fixed['fixed_value'], 'synthetic-fixed-setting')
         self.assertEqual(template['value_template'], 'synthetic-filter-{scope}')
         self.assertEqual(detail['reference_count'], 2)

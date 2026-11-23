@@ -162,6 +162,15 @@ button.catalogue-row[aria-pressed="true"] {
   color: var(--mosaic-text-secondary);
   overflow-wrap: anywhere;
 }
+.catalogue-regex-example {
+  display: inline-block;
+  max-width: 100%;
+  margin: .15rem 0 .15rem .3rem;
+  padding: .05rem .3rem;
+  border-radius: 4px;
+  background: var(--mosaic-soft);
+  white-space: pre-wrap;
+}
 .catalogue-reference-filter {
   margin: .45rem 0 .65rem;
   padding-bottom: .65rem;

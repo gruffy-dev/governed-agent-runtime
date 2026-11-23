@@ -3,6 +3,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from ...models.capabilities.capability import Capability
 from ...models.skills.skill_catalogue_snapshot import SkillCatalogueSnapshot
+from .regex_examples import regex_examples
 
 
 class CatalogueExplorer:
@@ -189,6 +190,10 @@ class CatalogueExplorer:
                         'required': argument.required,
                         'validated_inputs': sorted(argument.semantic_argument_patterns),
                         'semantic_argument_patterns': argument.semantic_argument_patterns,
+                        'pattern_examples': {
+                            name: regex_examples(pattern)
+                            for name, pattern in argument.semantic_argument_patterns.items()
+                        },
                         'value_template': argument.value_template,
                         **(
                             {'fixed_value': argument.fixed_value}
