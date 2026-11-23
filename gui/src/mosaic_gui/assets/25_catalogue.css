@@ -13,12 +13,7 @@
   gap: .85rem;
   flex-wrap: wrap;
 }
-.catalogue-title h1 {
-  margin: 0;
-  color: var(--mosaic-strong);
-  font-size: 1.8rem;
-  font-weight: 700;
-}
+.catalogue-title h1 { margin: 0; }
 .catalogue-title small, .catalogue-muted { color: var(--mosaic-text-secondary); }
 .catalogue-toolbar .form-control { flex: 1 1 14rem; width: auto; }
 .catalogue-mode { display: inline-flex; gap: 2px; padding: 3px; border-radius: 9px; background: var(--mosaic-soft); }
