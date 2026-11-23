@@ -239,20 +239,20 @@ def _paging(action, page):
 
 def _endpoint_row(endpoint):
     """
-    Show an MCP server address and the canonical targets that select it.
+    Show an MCP server address and the aliases users can enter to select it.
 
     :param endpoint Server address and routing metadata.
 
     :return One endpoint entry for the binding.
     """
     mode = endpoint['routing_mode']
-    targets = endpoint.get('target_ids', ())
+    aliases = endpoint.get('target_aliases', ())
     selector = endpoint.get('target_argument_name')
     details = []
-    if targets:
+    if aliases:
         details.extend([
-            html.Dt('Target' if len(targets) == 1 else 'Targets'),
-            html.Dd(html.Code(', '.join(targets))),
+            html.Dt('Alias' if len(aliases) == 1 else 'Aliases'),
+            html.Dd(html.Code(', '.join(aliases))),
         ])
     if selector:
         details.extend([html.Dt('Tool selector'), html.Dd(html.Code(selector))])

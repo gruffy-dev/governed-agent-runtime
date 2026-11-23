@@ -19,6 +19,7 @@ class CatalogueExplorer:
         runtime = snapshot.capability_runtime_snapshot
         self._endpoints = defaultdict(list)
         if runtime is not None:
+            aliases_by_target = {target.id: target.aliases for target in runtime.targets}
             for provider in sorted(runtime.providers, key=lambda item: item.provider_name):
                 url = urlsplit(str(provider.base_url))
                 routing = provider.routing
@@ -30,7 +31,9 @@ class CatalogueExplorer:
                     'name': provider.provider_name,
                     'url': urlunsplit((url.scheme, url.netloc.rsplit('@', 1)[-1], url.path, '', '')),
                     'routing_mode': routing.mode,
-                    'target_ids': target_ids,
+                    'target_aliases': list(dict.fromkeys(
+                        alias for target_id in target_ids for alias in aliases_by_target[target_id]
+                    )),
                     'target_argument_name': routing.target_argument_name,
                 }
                 for tool_name in provider.allowed_tool_names:

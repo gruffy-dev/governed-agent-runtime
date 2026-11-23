@@ -141,7 +141,11 @@ class TestUserWorkspaceApi(unittest.TestCase):
             'schema_version': 3,
             'snapshot_id': 'synthetic-inventory',
             'targets': [
-                {'id': f'inventory/{name}', 'display_name': name.capitalize(), 'aliases': [name]}
+                {
+                    'id': f'inventory/{name}',
+                    'display_name': name.capitalize(),
+                    'aliases': [f'{name}-site', f'Site {name.capitalize()}'],
+                }
                 for name in ('first', 'second', 'third')
             ],
             'providers': [
@@ -413,14 +417,14 @@ class TestUserWorkspaceApi(unittest.TestCase):
                 'name': 'inventory-mcp',
                 'url': 'https://mcp.example.com/mcp',
                 'routing_mode': 'endpoint_per_target',
-                'target_ids': ['inventory/first'],
+                'target_aliases': ['first-site', 'Site First'],
                 'target_argument_name': None,
             },
             {
                 'name': 'shared-mcp',
                 'url': 'https://mcp.example.com/shared',
                 'routing_mode': 'shared_endpoint',
-                'target_ids': ['inventory/second', 'inventory/third'],
+                'target_aliases': ['second-site', 'Site Second', 'third-site', 'Site Third'],
                 'target_argument_name': 'site',
             },
         ])
