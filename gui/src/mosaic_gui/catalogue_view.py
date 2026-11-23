@@ -356,7 +356,7 @@ def _summary(item, mode):
     capabilities = mode == 'capabilities'
     key = item['id']
     contents = [
-        html.H2(html.Code(key) if capabilities else _label(key)),
+        html.H2(html.Code(key)),
         html.P(item['description']),
     ]
     if capabilities and item['inputs']:
@@ -365,8 +365,6 @@ def _summary(item, mode):
         ]))
     if capabilities and item.get('bindings'):
         contents.append(_configuration(item))
-    if not capabilities:
-        contents.append(html.Dl([html.Dt('Identifier'), html.Dd(html.Code(key))]))
     return contents
 
 
@@ -411,7 +409,7 @@ def _references(item, params):
             requirement_heading = requirement
         key = reference['id']
         if reference['defined']:
-            label = [html.Strong(_label(key) if capabilities else html.Code(key))]
+            label = [html.Strong(html.Code(key))]
             if capabilities:
                 label.append(html.Small(requirement))
             contents.append(_button(
@@ -474,7 +472,7 @@ def _render(state, result, previous_selection):
             'capability' if references == 1 else 'capabilities'
         )
         rows.append(_button('select', key, [
-            html.Strong(html.Code(key) if mode == 'capabilities' else _label(key)),
+            html.Strong(html.Code(key)),
             html.Small(f'{references:,} {label}', className='catalogue-warning' if not references else ''),
         ], active=key == (selected or {}).get('id')))
     inventory_pane = [
