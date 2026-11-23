@@ -153,11 +153,11 @@ class TestUserWorkspaceApi(unittest.TestCase):
             ],
             'capabilities': [
                 {
-                    'name': f'inventory.objects.{operation}',
-                    'description': f'{operation.capitalize()} objects in scope.',
+                    'name': name,
+                    'description': f'{name.rsplit(".", 1)[-1].capitalize()} objects in scope.',
                     'provider_bindings': [binding],
                 }
-                for operation in ('count', 'inspect')
+                for name in ('inventory.objects.count', 'inventory.objects.inspect', 'storage.objects.list')
             ],
         })
 
@@ -363,14 +363,10 @@ class TestUserWorkspaceApi(unittest.TestCase):
         self.assertEqual(response.headers['cache-control'], 'no-store')
         self.assertNotIn('Private synthetic instruction.', response.text)
         self.assertNotIn('mcp.example.com', response.text)
-        for private_value in (
-            'synthetic-fixed-setting', 'synthetic-filter-{scope}', 'synthetic-[a-z]+',
-        ):
-            self.assertNotIn(private_value, response.text)
         snapshot = response.json()
         self.assertEqual(snapshot['revision'], self.snapshot.commit_sha)
-        self.assertEqual(snapshot['domains'], {'inventory': 2})
-        self.assertEqual(snapshot['inventory']['total'], 2)
+        self.assertEqual(snapshot['domains'], {'inventory': 2, 'storage': 1})
+        self.assertEqual(snapshot['inventory']['total'], 3)
         detail = snapshot['selected']
         self.assertNotIn('bindings', snapshot['inventory']['items'][0])
         self.assertEqual(detail['inputs'], ['scope'])
@@ -385,6 +381,10 @@ class TestUserWorkspaceApi(unittest.TestCase):
             [(argument['source'], argument['validated_inputs']) for argument in binding['arguments']],
             [('semantic', ['scope']), ('fixed', []), ('template', [])],
         )
+        semantic, fixed, template = binding['arguments']
+        self.assertEqual(semantic['semantic_argument_patterns'], {'scope': 'synthetic-[a-z]+'})
+        self.assertEqual(fixed['fixed_value'], 'synthetic-fixed-setting')
+        self.assertEqual(template['value_template'], 'synthetic-filter-{scope}')
         self.assertEqual(detail['reference_count'], 2)
         self.assertEqual(detail['reference_domains'], {'other-domain': 1, 'synthetic-domain': 2})
         self.assertEqual(
@@ -412,6 +412,12 @@ class TestUserWorkspaceApi(unittest.TestCase):
             [(item['id'], item['reference_count']) for item in unused['inventory']['items']],
             [('inventory.objects.inspect', 0)],
         )
+        zero_reference_domain = self.client.get(path, headers=headers, params={'domain': 'storage'})
+        self.assertEqual(zero_reference_domain.status_code, 200)
+        selected = zero_reference_domain.json()['selected']
+        self.assertEqual(selected['id'], 'storage.objects.list')
+        self.assertEqual(selected['reference_count'], 0)
+        self.assertEqual(selected['references']['items'], [])
         self.assertEqual(self.client.get(path, headers=headers, params={'limit': 101}).status_code, 422)
 
     def test_public_catalogue_and_cookie_save_with_origin_protection(self) -> None:

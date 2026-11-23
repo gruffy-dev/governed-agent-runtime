@@ -145,7 +145,7 @@ class CatalogueExplorer:
         """
         Project the selected capability's mapping and result-processing metadata.
 
-        Exclude provider connections, fixed values, templates and raw patterns.
+        Include configured values, templates and validation patterns.
 
         :param capability Validated definition from the active Git revision.
 
@@ -166,6 +166,12 @@ class CatalogueExplorer:
                         'semantic_argument_names': argument.semantic_argument_names,
                         'required': argument.required,
                         'validated_inputs': sorted(argument.semantic_argument_patterns),
+                        'semantic_argument_patterns': argument.semantic_argument_patterns,
+                        'value_template': argument.value_template,
+                        **(
+                            {'fixed_value': argument.fixed_value}
+                            if argument.source == 'fixed' else {}
+                        ),
                     }
                     for argument in binding.argument_bindings
                 ],

@@ -1,3 +1,5 @@
+import json
+
 import dash_bootstrap_components as dbc
 from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
 
@@ -34,7 +36,15 @@ def catalogue_layout():
                 value=[],
             ), id='catalogue-filter-container'),
         ], className='catalogue-toolbar'),
-        html.Div(id='catalogue-browser', className='catalogue-browser', **{'aria-busy': 'false'}),
+        html.Div(id='catalogue-load-status', className='catalogue-load-status', role='status'),
+        html.Div([
+            html.Section(id='catalogue-domains'),
+            html.Section(id='catalogue-inventory'),
+            html.Section([
+                html.Div(id='catalogue-summary', **{'data-selection': ''}),
+                html.Div(id='catalogue-references'),
+            ], className='catalogue-detail'),
+        ], id='catalogue-browser', className='catalogue-browser', **{'aria-busy': 'false'}),
         dcc.Store(id='catalogue-state'),
         dcc.Store(id='catalogue-result'),
         dcc.Store(id='catalogue-request-dispatched'),
@@ -63,13 +73,19 @@ def register_catalogue(application):
         prevent_initial_call=True,
     )(_navigate)
     application.callback(
-        Output('catalogue-browser', 'children'),
+        Output('catalogue-domains', 'children'),
+        Output('catalogue-inventory', 'children'),
+        Output('catalogue-summary', 'children'),
+        Output('catalogue-summary', 'data-selection'),
+        Output('catalogue-references', 'children'),
+        Output('catalogue-load-status', 'children'),
         Output('catalogue-browser', 'aria-busy'),
         Output('catalogue-revision', 'children'),
         Output('catalogue-filter-container', 'hidden'),
         Output('catalogue-query', 'placeholder'),
         Input('catalogue-state', 'data'),
         Input('catalogue-result', 'data'),
+        State('catalogue-summary', 'data-selection'),
     )(_render)
     application.clientside_callback(
         """
@@ -240,21 +256,36 @@ def _binding_details(binding):
         for argument in binding['arguments']:
             inputs = ', '.join(argument['semantic_argument_names'])
             source = argument['source']
+            template = argument.get('value_template')
             if source == 'fixed':
-                mapping = 'Fixed value'
+                mapping = [
+                    html.Code(json.dumps(argument['fixed_value'], ensure_ascii=False))
+                    if 'fixed_value' in argument else 'Fixed value'
+                ]
             elif source == 'template':
-                mapping = ['Template from ', html.Code(inputs)]
+                mapping = ['Template ', html.Code(template)] if template else [
+                    'Template from ', html.Code(inputs),
+                ]
             else:
-                mapping = html.Code(inputs)
+                mapping = [html.Code(inputs)]
             if source == 'fixed':
                 notes = ['Set by configuration']
             else:
                 notes = ['Required' if argument['required'] else 'Optional']
-            if argument['validated_inputs']:
-                notes.append('Validates ' + ', '.join(argument['validated_inputs']))
+                if source == 'template' and template:
+                    notes.append('Inputs: ' + inputs)
+            patterns = argument.get('semantic_argument_patterns', {})
+            other_inputs = [name for name in argument['validated_inputs'] if name not in patterns]
+            if other_inputs:
+                notes.append('Validates ' + ', '.join(other_inputs))
             arguments.append(html.Div([
                 html.Dt(html.Code(argument['tool_argument_name'])),
-                html.Dd([mapping, html.Small(' · '.join(notes))]),
+                html.Dd([
+                    *mapping,
+                    html.Small(' · '.join(notes)),
+                    *[html.Small([html.Code(name), ' matches ', html.Code(pattern)])
+                      for name, pattern in patterns.items()],
+                ]),
             ]))
         contents.extend([
             html.H4('Tool arguments'),
@@ -311,18 +342,18 @@ def _configuration(item):
     ], className='catalogue-configuration', key=item['id'])
 
 
-def _detail(item, params):
+def _summary(item, mode):
     """
-    Show a capability or skill and its navigable references.
+    Show the selected item's metadata and configuration.
 
-    :param item Selected metadata and its reference page.
-    :param params Active browse parameters.
+    :param item Selected metadata.
+    :param mode Catalogue browsing direction.
 
-    :return Children of the detail pane.
+    :return Summary components that stay mounted while references refresh.
     """
     if item is None:
         return [html.P('Choose a matching item to see its details.')]
-    capabilities = params['mode'] == 'capabilities'
+    capabilities = mode == 'capabilities'
     key = item['id']
     contents = [
         html.H2(html.Code(key) if capabilities else _label(key)),
@@ -336,22 +367,41 @@ def _detail(item, params):
         contents.append(_configuration(item))
     if not capabilities:
         contents.append(html.Dl([html.Dt('Identifier'), html.Dd(html.Code(key))]))
+    return contents
+
+
+def _references(item, params):
+    """
+    Render reference rows and controls for the selected item.
+
+    :param item Selected metadata and its reference page.
+    :param params Active browse parameters.
+
+    :return The reference heading, filters and paged rows.
+    """
+    if item is None:
+        return []
+    capabilities = params['mode'] == 'capabilities'
     heading = 'Referencing skills' if capabilities else 'Declared capabilities'
-    contents.append(html.H3(f'{heading} ({item["reference_count"]:,})'))
+    contents = [html.H3(f'{heading} ({item["reference_count"]:,})')]
     if not item['reference_count']:
         message = 'No skills reference this capability.' if capabilities else 'This skill declares no capabilities.'
         return [*contents, html.P(message)]
 
     if capabilities:
         domain = params.get('reference_domain', '')
-        contents.extend([
-            _button('reference-domain', '', ['All skill domains', html.Span(f'{item["reference_count"]:,}')],
-                    active=not domain),
-            *[
-                _button('reference-domain', key, [_label(key), html.Span(f'{count:,}')], active=key == domain)
-                for key, count in item['reference_domains'].items()
-            ],
-        ])
+        domains = [('', item['reference_count']), *item['reference_domains'].items()]
+        contents.append(html.Fieldset([
+            html.Legend('Filter by skill domain'),
+            html.Div([
+                _button(
+                    'reference-domain', key,
+                    [_label(key) if key else 'All skill domains', html.Span(f'{count:,}')],
+                    active=key == domain, class_name='catalogue-domain-filter',
+                )
+                for key, count in domains
+            ], className='catalogue-domain-filters'),
+        ], className='catalogue-reference-filter'))
     page = item['references']
     requirement_heading = None
     for reference in page['items']:
@@ -373,25 +423,31 @@ def _detail(item, params):
     return contents
 
 
-def _render(state, result):
+def _render(state, result, previous_selection):
     """
     Render the visible page only when the response matches the latest request.
 
     :param state Current navigation state.
     :param result Latest response from the authenticated browser client.
+    :param previous_selection Identity of the mounted summary.
 
     :return Catalogue panes, busy state, revision and search controls.
     """
     params = (state or {}).get('params', {'mode': 'capabilities'})
     mode = params['mode']
     settings = (mode == 'skills', f'Search {mode}')
-    if state is None or not result or result['request'] != state:
-        return html.P('Loading catalogue…', role='status', className='catalogue-status'), 'true', '', *settings
+    if state is None:
+        return [], [], [], '', [], None, 'false', '', *settings
+    panes = (no_update,) * 5
+    if not result or result['request'] != state:
+        status = 'Loading catalogue…' if not previous_selection else None
+        return *panes, status, 'true', no_update, *settings
     if result.get('error'):
-        return html.Div([
+        status = html.Div([
             html.P(result['error'], role='alert'),
             _button('retry', '', 'Try again', class_name='btn btn-outline-primary btn-sm'),
-        ], className='catalogue-status'), 'false', '', *settings
+        ])
+        return *panes, status, 'false', no_update, *settings
 
     data = result['data']
     domain = params.get('domain', '')
@@ -402,14 +458,14 @@ def _render(state, result):
     domains = data['domains']
     if domain and domain not in domains:
         domains = {**domains, domain: 0}
-    domains_pane = html.Section([
+    domains_pane = [
         html.H2('Domains'),
         html.Div([
             _button('domain', '', ['All domains', html.Span(f'{data["total"]:,}')], active=not domain),
             *[_button('domain', key, [_label(key), html.Span(f'{total:,}')], active=key == domain)
               for key, total in domains.items()],
         ], className='catalogue-scroll'),
-    ])
+    ]
     rows = []
     for item in inventory['items']:
         key = item['id']
@@ -421,15 +477,18 @@ def _render(state, result):
             html.Strong(html.Code(key) if mode == 'capabilities' else _label(key)),
             html.Small(f'{references:,} {label}', className='catalogue-warning' if not references else ''),
         ], active=key == (selected or {}).get('id')))
-    inventory_pane = html.Section([
+    inventory_pane = [
         html.H2([
             _label(domain) if domain else 'All domains',
             html.Small(f'{count:,} {singular if count == 1 else mode}'),
         ]),
         html.Div(rows or html.P('No matches.', className='catalogue-status'), className='catalogue-scroll'),
         _paging('page', inventory),
-    ])
-    return [
-        domains_pane, inventory_pane,
-        html.Section(_detail(selected, params), className='catalogue-detail'),
-    ], 'false', f'Git revision {data["revision"][:12]}', *settings
+    ]
+    selected_id = selected['id'] if selected else ''
+    selection = f'{data["revision"]}:{mode}:{selected_id}'
+    summary = no_update if selection == previous_selection else _summary(selected, mode)
+    return (
+        domains_pane, inventory_pane, summary, selection, _references(selected, params),
+        None, 'false', f'Git revision {data["revision"][:12]}', *settings,
+    )
