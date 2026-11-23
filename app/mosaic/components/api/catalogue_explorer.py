@@ -1,5 +1,6 @@
 from collections import Counter, defaultdict
 
+from ...models.capabilities.capability import Capability
 from ...models.skills.skill_catalogue_snapshot import SkillCatalogueSnapshot
 
 
@@ -15,6 +16,10 @@ class CatalogueExplorer:
         """
         self._revision = snapshot.commit_sha
         runtime = snapshot.capability_runtime_snapshot
+        self._capability_definitions = {
+            capability.name: capability
+            for capability in sorted(runtime.capabilities, key=lambda item: item.name)
+        } if runtime is not None else {}
         self._capabilities = {
             capability.name: {
                 'id': capability.name,
@@ -27,8 +32,8 @@ class CatalogueExplorer:
                     for name in argument.semantic_argument_names
                 }),
             }
-            for capability in sorted(runtime.capabilities, key=lambda item: item.name)
-        } if runtime is not None else {}
+            for capability in self._capability_definitions.values()
+        }
         self._skills = {}
         self._declared = {}
         self._referenced_by = defaultdict(list)
@@ -115,6 +120,10 @@ class CatalogueExplorer:
                     reference_offset, limit,
                 ),
             }
+            if capabilities:
+                detail['bindings'] = self._describe_bindings(
+                    self._capability_definitions[selected]
+                )
         return {
             'revision': self._revision,
             'domains': dict(sorted(counts.items())),
@@ -130,6 +139,49 @@ class CatalogueExplorer:
             },
             'selected': detail,
         }
+
+    @staticmethod
+    def _describe_bindings(capability: Capability) -> list[dict]:
+        """
+        Project the selected capability's mapping and result-processing metadata.
+
+        Exclude provider connections, fixed values, templates and raw patterns.
+
+        :param capability Validated definition from the active Git revision.
+
+        :return Displayable provider bindings in configured priority order.
+        """
+        bindings = []
+        for binding in sorted(capability.provider_bindings, key=lambda item: item.priority):
+            result = binding.result_binding
+            bindings.append({
+                'provider_type': binding.provider_type,
+                'tool_name': binding.tool_name,
+                'priority': binding.priority,
+                'read_only': binding.read_only,
+                'arguments': [
+                    {
+                        'tool_argument_name': argument.tool_argument_name,
+                        'source': argument.source,
+                        'semantic_argument_names': argument.semantic_argument_names,
+                        'required': argument.required,
+                        'validated_inputs': sorted(argument.semantic_argument_patterns),
+                    }
+                    for argument in binding.argument_bindings
+                ],
+                'result': None if result is None else {
+                    'content_source': result.content_source,
+                    'content_media_type': result.content_media_type,
+                    'content_block_index': result.content_block_index,
+                    'json_pointer': result.json_pointer,
+                    'operation': result.operation,
+                    'output_field': result.output_field,
+                    'evidence_tool_argument_names': result.evidence_tool_argument_names,
+                    'maximum_response_characters': result.maximum_response_characters,
+                    'maximum_collection_items': result.maximum_collection_items,
+                },
+            })
+        return bindings
 
     def _reference_page(
         self,

@@ -221,6 +221,96 @@ def _paging(action, page):
     ], className='catalogue-paging')
 
 
+def _binding_details(binding):
+    """
+    Render one tool binding as compact argument mappings and result settings.
+
+    :param binding Read-only configuration projected by the catalogue API.
+
+    :return Components describing the binding.
+    """
+    contents = [
+        html.Dl([
+            html.Dt('Priority'), html.Dd(binding['priority']),
+            html.Dt('Access'), html.Dd('Read-only' if binding['read_only'] else 'May write'),
+        ]),
+    ]
+    if binding['arguments']:
+        arguments = []
+        for argument in binding['arguments']:
+            inputs = ', '.join(argument['semantic_argument_names'])
+            source = argument['source']
+            if source == 'fixed':
+                mapping = 'Fixed value'
+            elif source == 'template':
+                mapping = ['Template from ', html.Code(inputs)]
+            else:
+                mapping = html.Code(inputs)
+            if source == 'fixed':
+                notes = ['Set by configuration']
+            else:
+                notes = ['Required' if argument['required'] else 'Optional']
+            if argument['validated_inputs']:
+                notes.append('Validates ' + ', '.join(argument['validated_inputs']))
+            arguments.append(html.Div([
+                html.Dt(html.Code(argument['tool_argument_name'])),
+                html.Dd([mapping, html.Small(' · '.join(notes))]),
+            ]))
+        contents.extend([
+            html.H4('Tool arguments'),
+            html.Dl(arguments, className='catalogue-argument-mappings'),
+        ])
+    result = binding['result']
+    if result is not None:
+        source = _label(result['content_source'].replace('_', ' '))
+        if result['content_media_type']:
+            source += f' · {result["content_media_type"]} · Block {result["content_block_index"]}'
+        processing = [
+            html.Dt('Source'), html.Dd(source),
+            html.Dt('Selection'), html.Dd(html.Code(result['json_pointer']) if result['json_pointer'] else 'Entire content'),
+            html.Dt('Operation'), html.Dd(_label(result['operation'])),
+            html.Dt('Output field'), html.Dd(html.Code(result['output_field'])),
+        ]
+        if result['evidence_tool_argument_names']:
+            processing.extend([
+                html.Dt('Included arguments'),
+                html.Dd(html.Code(', '.join(result['evidence_tool_argument_names']))),
+            ])
+        processing.extend([
+            html.Dt('Response limit'), html.Dd(f'{result["maximum_response_characters"]:,} characters'),
+            html.Dt('Collection limit'), html.Dd(f'{result["maximum_collection_items"]:,} items'),
+        ])
+        contents.extend([html.H4('Result processing'), html.Dl(processing)])
+    return contents
+
+
+def _configuration(item):
+    """
+    Provide an expandable view of the selected capability's bindings.
+
+    :param item Selected capability and its binding metadata.
+
+    :return A collapsed configuration section.
+    """
+    bindings = item['bindings']
+    count = len(bindings)
+    sections = []
+    for binding in bindings:
+        title = [html.Code(binding['provider_type']), ' / ', html.Code(binding['tool_name'])]
+        settings = _binding_details(binding)
+        if count == 1:
+            sections.extend([html.H4(title), *settings])
+        else:
+            sections.append(html.Details([html.Summary(title), *settings], className='catalogue-binding'))
+    return html.Details([
+        html.Summary([
+            'Configuration',
+            html.Small(f'{count} tool binding' + ('' if count == 1 else 's')),
+        ]),
+        html.Div(sections, className='catalogue-configuration-body'),
+    ], className='catalogue-configuration', key=item['id'])
+
+
 def _detail(item, params):
     """
     Show a capability or skill and its navigable references.
@@ -242,6 +332,8 @@ def _detail(item, params):
         contents.append(html.Dl([
             html.Dt('Semantic inputs'), html.Dd(', '.join(item['inputs'])),
         ]))
+    if capabilities and item.get('bindings'):
+        contents.append(_configuration(item))
     if not capabilities:
         contents.append(html.Dl([html.Dt('Identifier'), html.Dd(html.Code(key))]))
     heading = 'Referencing skills' if capabilities else 'Declared capabilities'

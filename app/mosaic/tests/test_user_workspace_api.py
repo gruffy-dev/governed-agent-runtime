@@ -111,6 +111,19 @@ class TestUserWorkspaceApi(unittest.TestCase):
                     'tool_argument_name': 'scope',
                     'source': 'semantic',
                     'semantic_argument_names': ['scope'],
+                    'semantic_argument_patterns': {'scope': 'synthetic-[a-z]+'},
+                },
+                {
+                    'tool_argument_name': 'format',
+                    'source': 'fixed',
+                    'fixed_value': 'synthetic-fixed-setting',
+                },
+                {
+                    'tool_argument_name': 'filter',
+                    'source': 'template',
+                    'semantic_argument_names': ['scope'],
+                    'value_template': 'synthetic-filter-{scope}',
+                    'required': False,
                 },
             ],
             'result_binding': {
@@ -350,13 +363,28 @@ class TestUserWorkspaceApi(unittest.TestCase):
         self.assertEqual(response.headers['cache-control'], 'no-store')
         self.assertNotIn('Private synthetic instruction.', response.text)
         self.assertNotIn('mcp.example.com', response.text)
-        self.assertNotIn('objects_list', response.text)
+        for private_value in (
+            'synthetic-fixed-setting', 'synthetic-filter-{scope}', 'synthetic-[a-z]+',
+        ):
+            self.assertNotIn(private_value, response.text)
         snapshot = response.json()
         self.assertEqual(snapshot['revision'], self.snapshot.commit_sha)
         self.assertEqual(snapshot['domains'], {'inventory': 2})
         self.assertEqual(snapshot['inventory']['total'], 2)
         detail = snapshot['selected']
+        self.assertNotIn('bindings', snapshot['inventory']['items'][0])
         self.assertEqual(detail['inputs'], ['scope'])
+        binding, = detail['bindings']
+        self.assertEqual(binding['provider_type'], 'inventory')
+        self.assertEqual(binding['tool_name'], 'objects_list')
+        self.assertTrue(binding['read_only'])
+        self.assertEqual(binding['result']['output_field'], 'object_count')
+        self.assertEqual(binding['result']['json_pointer'], '/items')
+        self.assertEqual(binding['result']['maximum_collection_items'], 100)
+        self.assertEqual(
+            [(argument['source'], argument['validated_inputs']) for argument in binding['arguments']],
+            [('semantic', ['scope']), ('fixed', []), ('template', [])],
+        )
         self.assertEqual(detail['reference_count'], 2)
         self.assertEqual(detail['reference_domains'], {'other-domain': 1, 'synthetic-domain': 2})
         self.assertEqual(
