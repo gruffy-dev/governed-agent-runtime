@@ -321,7 +321,7 @@ def _configuration(item):
 
     :param item Selected capability and its binding metadata.
 
-    :return A collapsed configuration section.
+    :return An initially expanded configuration section.
     """
     bindings = item['bindings']
     count = len(bindings)
@@ -339,7 +339,7 @@ def _configuration(item):
             html.Small(f'{count} tool binding' + ('' if count == 1 else 's')),
         ]),
         html.Div(sections, className='catalogue-configuration-body'),
-    ], className='catalogue-configuration', key=item['id'])
+    ], className='catalogue-configuration', key=item['id'], open=True)
 
 
 def _summary(item, mode):
