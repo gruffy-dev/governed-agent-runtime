@@ -32,14 +32,8 @@ class TestUserWorkspaceApi(unittest.TestCase):
         configuration = MosaicDatabaseConfiguration(
             database_path=Path(self.directory.name) / 'mosaic.db'
         )
-        fixture = Path(__file__).resolve().parents[3] / 'config/capability-runtime-snapshot.example.json'
-        runtime = CapabilityRuntimeSnapshot.model_validate_json(fixture.read_bytes())
-        shared = runtime.capabilities[0]
-        runtime = runtime.model_copy(update={
-            'capabilities': (
-                shared, shared.model_copy(update={'name': 'inventory.objects.inspect'}),
-            ),
-        })
+        runtime = self._capability_runtime()
+        shared_name = runtime.capabilities[0].name
         self.snapshot = SkillCatalogueSnapshot(
             commit_sha='a' * 40,
             loaded_at=datetime.now(UTC),
@@ -50,8 +44,8 @@ class TestUserWorkspaceApi(unittest.TestCase):
                     kind='procedural',
                     description='Synthetic description.',
                     instruction='Private synthetic instruction.',
-                    required_capability_names=(shared.name,) if name == 'skill-a' else (),
-                    optional_capability_names=(shared.name,) if name == 'skill-b' else (),
+                    required_capability_names=(shared_name,) if name == 'skill-a' else (),
+                    optional_capability_names=(shared_name,) if name == 'skill-b' else (),
                 )
                 for name in ('skill-a', 'skill-b')
             ),
@@ -101,6 +95,58 @@ class TestUserWorkspaceApi(unittest.TestCase):
         self.client = TestClient(self.application, raise_server_exceptions=False)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
+
+    @staticmethod
+    def _capability_runtime() -> CapabilityRuntimeSnapshot:
+        """
+        Build an in-memory catalogue with one shared and one unreferenced capability.
+
+        :return Validated synthetic capability runtime snapshot.
+        """
+        binding = {
+            'provider_type': 'inventory',
+            'tool_name': 'objects_list',
+            'argument_bindings': [
+                {
+                    'tool_argument_name': 'scope',
+                    'source': 'semantic',
+                    'semantic_argument_names': ['scope'],
+                },
+            ],
+            'result_binding': {
+                'content_source': 'structured_content',
+                'content_media_type': None,
+                'content_block_index': None,
+                'json_pointer': '/items',
+                'operation': 'count',
+                'output_field': 'object_count',
+                'maximum_response_characters': 1000,
+                'maximum_collection_items': 100,
+            },
+        }
+        return CapabilityRuntimeSnapshot.model_validate({
+            'schema_version': 3,
+            'snapshot_id': 'synthetic-inventory',
+            'providers': [
+                {
+                    'provider_name': 'inventory-mcp',
+                    'provider_type': 'inventory',
+                    'transport': 'streamable_http',
+                    'header_strategy': 'ada_request_context',
+                    'base_url': 'https://mcp.example.com/mcp',
+                    'allowed_tool_names': ['objects_list'],
+                    'routing': {'mode': 'target_independent'},
+                },
+            ],
+            'capabilities': [
+                {
+                    'name': f'inventory.objects.{operation}',
+                    'description': f'{operation.capitalize()} objects in scope.',
+                    'provider_bindings': [binding],
+                }
+                for operation in ('count', 'inspect')
+            ],
+        })
 
     def test_bearer_users_receive_only_owned_safe_metadata(self) -> None:
         for user, expected in ((self.user_a, 'skill-a'), (self.user_b, 'skill-b')):

@@ -768,9 +768,6 @@ The current document structure is:
 }
 ```
 
-An end-to-end target-independent example is available at
-[`config/capability-runtime-snapshot.example.json`](config/capability-runtime-snapshot.example.json).
-
 ### 1. Identify the snapshot
 
 `schema_version` must currently be `3`. `snapshot_id` is a deployment-owned
