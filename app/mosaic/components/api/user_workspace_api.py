@@ -1,26 +1,27 @@
 from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Query, Response
 
-from ..identity.trusted_request_context_dependency import TrustedRequestContextDependency
-from ..persistence.mosaic_database import MosaicDatabase
-from ..persistence.stale_workspace_version_error import StaleWorkspaceVersionError
-from ..persistence.workspace_service import WorkspaceService
 from ...models.identity.trusted_request_context import TrustedRequestContext
 from ...models.skills.skill_catalogue_snapshot import SkillCatalogueSnapshot
 from ...models.workspace.user_workspace_summary import UserWorkspaceSummary
 from ...models.workspace.workspace_skill_selection import WorkspaceSkillSelection
 from ...models.workspace.workspace_skill_summary import WorkspaceSkillSummary
 from ...models.workspace_skill_set import WorkspaceSkillSet
+from ..identity import trusted_request_context_dependency
+from ..persistence.mosaic_database import MosaicDatabase
+from ..persistence.stale_workspace_version_error import StaleWorkspaceVersionError
+from ..persistence.workspace_service import WorkspaceService
+from .catalogue_explorer import CatalogueExplorer
 
 
 class UserWorkspaceApi:
     def __init__(
         self,
         database: MosaicDatabase,
-        context_dependency: TrustedRequestContextDependency,
+        context_dependency: trusted_request_context_dependency.TrustedRequestContextDependency,
         catalogue_snapshot: SkillCatalogueSnapshot | None = None,
     ) -> None:
         """
@@ -33,6 +34,7 @@ class UserWorkspaceApi:
         self._database = database
         self._context_dependency = context_dependency
         self._catalogue_snapshot = catalogue_snapshot
+        self._explorer: CatalogueExplorer | None = None
 
     def register_routes(self, application: FastAPI) -> None:
         """
@@ -158,6 +160,52 @@ class UserWorkspaceApi:
                 if offset + limit < len(matches)
                 else None,
             }
+
+        @router.get('/catalogue')
+        def browse_catalogue(
+            response: Response,
+            context: Annotated[
+                TrustedRequestContext, Depends(self._context_dependency)
+            ],
+            mode: Literal['capabilities', 'skills'] = 'capabilities',
+            domain: Annotated[str | None, Query(min_length=1, max_length=129)] = None,
+            q: Annotated[str, Query(max_length=200)] = '',
+            unreferenced: bool = False,
+            selected: Annotated[str | None, Query(min_length=1, max_length=512)] = None,
+            offset: Annotated[int, Query(ge=0)] = 0,
+            reference_domain: Annotated[str | None, Query(min_length=1, max_length=129)] = None,
+            reference_offset: Annotated[int, Query(ge=0)] = 0,
+            limit: Annotated[int, Query(ge=1, le=100)] = 18,
+        ) -> dict:
+            """
+            Browse public Skill and Capability metadata from the active revision.
+
+            :param response Response receiving the caching policy.
+            :param context Trusted authentication context.
+            :param mode Catalogue browsing direction.
+            :param domain Optional inventory domain.
+            :param q Search text.
+            :param unreferenced Whether to show only capabilities with no references.
+            :param selected Item to focus.
+            :param offset Inventory page offset.
+            :param reference_domain Optional referencing Skill domain.
+            :param reference_offset Reference page offset.
+            :param limit Maximum rows in each page.
+
+            :return Paged display metadata and the active revision.
+            """
+            response.headers['Cache-Control'] = 'no-store'
+            if self._explorer is None:
+                snapshot = self._get_catalogue()
+                domains = {
+                    key: {path.split('/', 1)[0] for path in paths}
+                    for key, paths in self._catalogue_paths(snapshot).items()
+                }
+                self._explorer = CatalogueExplorer(snapshot, domains)
+            return self._explorer.browse(
+                mode, domain, q, unreferenced, selected, offset,
+                reference_domain, reference_offset, limit,
+            )
 
         @router.post('/workspace/skills')
         def save_skills(

@@ -191,6 +191,8 @@ class TestGuiApplication(unittest.TestCase):
         self.assertIn('dash_bootstrap_components', str(layout))
         self.assertNotIn('plaintext_token', str(layout))
         self.assertIn('skill-editor-state.data', application.callback_map)
+        self.assertIn('show-catalogue', str(layout))
+        self.assertIn('catalogue-request-dispatched.data', application.callback_map)
         self.assertIn('conversation-list.children', application.callback_map)
         self.assertIn('conversation-action-result.data', application.callback_map)
         self.assertNotIn('callback', application.callback_map['composer-action-result.data'])
@@ -199,6 +201,7 @@ class TestGuiApplication(unittest.TestCase):
         for asset in (
             '00_bootstrap.min.css',
             '10_workspace.css',
+            '25_catalogue.css',
             'api_client.mjs',
             'adk_stream.mjs',
             'invocation_activity.mjs',

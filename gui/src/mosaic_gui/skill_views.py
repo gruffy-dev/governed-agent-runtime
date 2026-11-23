@@ -15,11 +15,12 @@ def register_skill_callbacks(application):
     application.callback(
         Output('show-chat', 'aria-current'),
         Output('show-skill-browser', 'aria-current'),
+        Output('show-catalogue', 'aria-current'),
         Input('mosaic-root', 'data-workspace-view'),
     )(active_workspace_tab)
     application.clientside_callback(
         """
-        function(clicks, chat, skills, save, discard) {
+        function(clicks, chat, skills, catalogue, save, discard) {
             const context = window.dash_clientside.callback_context;
             const id = context.triggered_id;
             const noUpdate = window.dash_clientside.no_update;
@@ -37,6 +38,7 @@ def register_skill_callbacks(application):
         Input({'type': 'skill-control', 'action': ALL}, 'n_clicks'),
         Input('show-chat', 'n_clicks'),
         Input('show-skill-browser', 'n_clicks'),
+        Input('show-catalogue', 'n_clicks'),
         Input('save-skills', 'n_clicks'),
         Input('cancel-skills', 'n_clicks'),
         prevent_initial_call=True,
@@ -371,4 +373,11 @@ def render_invocation_skills(skills):
 
 
 def active_workspace_tab(view):
-    return (None, 'page') if view == 'skills' else ('page', None)
+    """
+    Mark the current workspace destination for assistive technology.
+
+    :param view Active workspace view.
+
+    :return ARIA markers for Chat, Skills and Catalogue.
+    """
+    return tuple('page' if view == name else None for name in ('chat', 'skills', 'catalogue'))

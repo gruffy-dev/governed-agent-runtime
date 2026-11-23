@@ -1,6 +1,7 @@
 import dash_bootstrap_components as dbc
 from dash import dcc, html
 
+from .catalogue_view import catalogue_layout
 from .gui_configuration import GuiConfiguration
 
 
@@ -87,6 +88,7 @@ class GuiLayout:
                     [
                         html.Button('Chat', id='show-chat', type='button'),
                         html.Button('Skills', id='show-skill-browser', type='button'),
+                        html.Button('Catalogue', id='show-catalogue', type='button'),
                     ],
                     id='workspace-navigation',
                     className='workspace-navigation',
@@ -442,6 +444,7 @@ class GuiLayout:
                             className='workspace-screen',
                         ),
                         self._skill_browser(),
+                        catalogue_layout(),
                     ],
                     id='workspace-main',
                     className='page-main',

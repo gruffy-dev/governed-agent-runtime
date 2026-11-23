@@ -16,6 +16,7 @@ from mosaic.components.identity.pilot_user_administration_service import PilotUs
 from mosaic.components.persistence.mosaic_database import MosaicDatabase
 from mosaic.components.persistence.user_access_repository import UserAccessRepository
 from mosaic.components.persistence.workspace_service import WorkspaceService
+from mosaic.models.capabilities.capability_runtime_snapshot import CapabilityRuntimeSnapshot
 from mosaic.models.identity.pilot_administration_configuration import PilotAdministrationConfiguration
 from mosaic.models.identity.pilot_authentication_configuration import PilotAuthenticationConfiguration
 from mosaic.models.mosaic_database_configuration import MosaicDatabaseConfiguration
@@ -31,6 +32,14 @@ class TestUserWorkspaceApi(unittest.TestCase):
         configuration = MosaicDatabaseConfiguration(
             database_path=Path(self.directory.name) / 'mosaic.db'
         )
+        fixture = Path(__file__).resolve().parents[3] / 'config/capability-runtime-snapshot.example.json'
+        runtime = CapabilityRuntimeSnapshot.model_validate_json(fixture.read_bytes())
+        shared = runtime.capabilities[0]
+        runtime = runtime.model_copy(update={
+            'capabilities': (
+                shared, shared.model_copy(update={'name': 'inventory.objects.inspect'}),
+            ),
+        })
         self.snapshot = SkillCatalogueSnapshot(
             commit_sha='a' * 40,
             loaded_at=datetime.now(UTC),
@@ -41,6 +50,8 @@ class TestUserWorkspaceApi(unittest.TestCase):
                     kind='procedural',
                     description='Synthetic description.',
                     instruction='Private synthetic instruction.',
+                    required_capability_names=(shared.name,) if name == 'skill-a' else (),
+                    optional_capability_names=(shared.name,) if name == 'skill-b' else (),
                 )
                 for name in ('skill-a', 'skill-b')
             ),
@@ -53,6 +64,7 @@ class TestUserWorkspaceApi(unittest.TestCase):
                 ),
                 SkillCatalogueGroup(group_id='other-domain', skill_ids=('skill-b',)),
             ),
+            capability_runtime_snapshot=runtime,
         )
         self.application = Backend.create_application(
             ada_app_factory=FastAPI,
@@ -277,6 +289,56 @@ class TestUserWorkspaceApi(unittest.TestCase):
             self.client.get(path, headers=headers, params={'limit': 101}).status_code,
             422,
         )
+
+    def test_explorer_pages_public_references_in_both_directions(self) -> None:
+        """
+        Verify catalogue access, zero-reference filtering and cross-domain links.
+        """
+        headers = {
+            'Authorization': f'Bearer {self.user_a.plaintext_token.get_secret_value()}'
+        }
+        path = '/api/v1/catalogue'
+        self.assertEqual(self.client.get(path).status_code, 401)
+        response = self.client.get(path, headers=headers, params={'limit': 1})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.headers['cache-control'], 'no-store')
+        self.assertNotIn('Private synthetic instruction.', response.text)
+        self.assertNotIn('mcp.example.com', response.text)
+        self.assertNotIn('objects_list', response.text)
+        snapshot = response.json()
+        self.assertEqual(snapshot['revision'], self.snapshot.commit_sha)
+        self.assertEqual(snapshot['domains'], {'inventory': 2})
+        self.assertEqual(snapshot['inventory']['total'], 2)
+        detail = snapshot['selected']
+        self.assertEqual(detail['inputs'], ['scope'])
+        self.assertEqual(detail['reference_count'], 2)
+        self.assertEqual(detail['reference_domains'], {'other-domain': 1, 'synthetic-domain': 2})
+        self.assertEqual(
+            [(row['id'], row['required']) for row in detail['references']['items']],
+            [('skill-a', True)],
+        )
+        page = self.client.get(path, headers=headers, params={
+            'selected': detail['id'], 'reference_domain': 'other-domain', 'limit': 1,
+        }).json()
+        self.assertEqual(
+            [(row['id'], row['required']) for row in page['selected']['references']['items']],
+            [('skill-b', False)],
+        )
+        skills = self.client.get(path, headers=headers, params={
+            'mode': 'skills', 'selected': 'skill-b', 'limit': 1,
+        }).json()
+        self.assertEqual(skills['inventory']['offset'], 1)
+        self.assertEqual(skills['selected']['references']['items'], [
+            {'id': 'inventory.objects.count', 'required': False, 'defined': True},
+        ])
+        unused = self.client.get(path, headers=headers, params={
+            'unreferenced': True, 'q': 'objects inspect',
+        }).json()
+        self.assertEqual(
+            [(item['id'], item['reference_count']) for item in unused['inventory']['items']],
+            [('inventory.objects.inspect', 0)],
+        )
+        self.assertEqual(self.client.get(path, headers=headers, params={'limit': 101}).status_code, 422)
 
     def test_public_catalogue_and_cookie_save_with_origin_protection(self) -> None:
         self.assertEqual(

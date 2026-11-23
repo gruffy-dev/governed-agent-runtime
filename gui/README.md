@@ -183,6 +183,14 @@ count and from new Goals. Remove them in the Skills Marketplace and save.
 **Save Skills** replaces the saved selection, including an empty selection.
 Changes apply to the next Goal. If another tab or an administrator saves first,
 the Skills tab shows the latest saved Skills and keeps your draft for review.
+
+Open **Catalogue** to browse the active Git revision. Switch between
+**Capabilities** and **Skills**, search across domains, or select a domain.
+Open any reference to follow it in the other view. **No skill references**
+finds capabilities that no published skill declares. The view is read-only and
+uses the backend's authenticated `GET /api/v1/catalogue` endpoint. The revision
+shown is the one loaded by the backend.
+
 Both side panels collapse to matching icon-only controls with accessible names
 and tooltips; desktop separators support pointer and arrow-key
 resizing. Markdown supports headings, lists, tables and highlighted code blocks.

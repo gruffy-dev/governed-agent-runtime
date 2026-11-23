@@ -1,0 +1,177 @@
+from collections import Counter, defaultdict
+
+from ...models.skills.skill_catalogue_snapshot import SkillCatalogueSnapshot
+
+
+class CatalogueExplorer:
+    def __init__(
+        self, snapshot: SkillCatalogueSnapshot, skill_domains: dict[str, set[str]]
+    ) -> None:
+        """
+        Index the public metadata for one immutable Git revision.
+
+        :param snapshot Active validated Skill and Capability catalogue.
+        :param skill_domains Skill IDs mapped to their catalogue domains.
+        """
+        self._revision = snapshot.commit_sha
+        runtime = snapshot.capability_runtime_snapshot
+        self._capabilities = {
+            capability.name: {
+                'id': capability.name,
+                'domains': (capability.name.split('.', 1)[0],),
+                'description': capability.description,
+                'inputs': sorted({
+                    name
+                    for provider in capability.provider_bindings
+                    for argument in provider.argument_bindings
+                    for name in argument.semantic_argument_names
+                }),
+            }
+            for capability in sorted(runtime.capabilities, key=lambda item: item.name)
+        } if runtime is not None else {}
+        self._skills = {}
+        self._declared = {}
+        self._referenced_by = defaultdict(list)
+        for skill in sorted(snapshot.skills, key=lambda item: item.name):
+            self._skills[skill.name] = {
+                'id': skill.name,
+                'domains': sorted(skill_domains[skill.name]),
+                'description': skill.description,
+            }
+            references = [
+                {'id': name, 'required': required, 'defined': name in self._capabilities}
+                for required, names in (
+                    (True, skill.required_capability_names),
+                    (False, skill.optional_capability_names),
+                )
+                for name in sorted(names)
+            ]
+            self._declared[skill.name] = references
+            for reference in references:
+                self._referenced_by[reference['id']].append({
+                    'id': skill.name,
+                    'required': reference['required'],
+                    'defined': True,
+                })
+
+    def browse(
+        self,
+        mode: str,
+        domain: str | None,
+        query: str,
+        unreferenced: bool,
+        selected: str | None,
+        offset: int,
+        reference_domain: str | None,
+        reference_offset: int,
+        limit: int,
+    ) -> dict:
+        """
+        Return one inventory page and the paged relationships of its selected entry.
+
+        :param mode Capabilities or Skills browsing direction.
+        :param domain Optional domain filter for the inventory.
+        :param query Search terms applied to IDs, descriptions and domains.
+        :param unreferenced Whether to restrict capabilities to zero references.
+        :param selected Optional entry to select and bring into view.
+        :param offset Starting position in the inventory.
+        :param reference_domain Optional domain of referring Skills.
+        :param reference_offset Starting position in the reference list.
+        :param limit Maximum size of either page.
+
+        :return Catalogue revision, domain counts, inventory and selected detail.
+        """
+        capabilities = mode == 'capabilities'
+        inventory = self._capabilities if capabilities else self._skills
+        links = self._referenced_by if capabilities else self._declared
+        terms = query.casefold().replace('-', ' ').replace('.', ' ').split()
+        matches = []
+        counts = Counter()
+        total = 0
+        for key, item in inventory.items():
+            if capabilities and unreferenced and links.get(key):
+                continue
+            text = ' '.join((key, item['description'], *item['domains']))
+            text = text.casefold().replace('-', ' ').replace('.', ' ')
+            if not all(term in text for term in terms):
+                continue
+            total += 1
+            counts.update(item['domains'])
+            if domain is None or domain in item['domains']:
+                matches.append(key)
+
+        if selected in matches:
+            offset = matches.index(selected) // limit * limit
+        else:
+            offset = min(offset, max(0, (len(matches) - 1) // limit * limit))
+        page = matches[offset : offset + limit]
+        selected = selected if selected in page else next(iter(page), None)
+        detail = None
+        if selected is not None:
+            detail = {
+                **inventory[selected],
+                **self._reference_page(
+                    links.get(selected, []), capabilities, reference_domain,
+                    reference_offset, limit,
+                ),
+            }
+        return {
+            'revision': self._revision,
+            'domains': dict(sorted(counts.items())),
+            'total': total,
+            'inventory': {
+                'items': [
+                    {**inventory[key], 'reference_count': len(links.get(key, []))}
+                    for key in page
+                ],
+                'total': len(matches),
+                'offset': offset,
+                'limit': limit,
+            },
+            'selected': detail,
+        }
+
+    def _reference_page(
+        self,
+        references: list[dict],
+        capabilities: bool,
+        domain: str | None,
+        offset: int,
+        limit: int,
+    ) -> dict:
+        """
+        Group referencing Skills by domain and return only one page of references.
+
+        :param references All declarations associated with the selected item.
+        :param capabilities Whether references point to Skills.
+        :param domain Optional referring Skill domain to show.
+        :param offset Starting position in the reference list.
+        :param limit Maximum number of references on the page.
+
+        :return Reference counts, domain counts and the requested page.
+        """
+        domains = Counter()
+        visible = references
+        if capabilities:
+            for reference in references:
+                domains.update(self._skills[reference['id']]['domains'])
+            if domain is not None:
+                visible = [
+                    reference for reference in references
+                    if domain in self._skills[reference['id']]['domains']
+                ]
+        offset = min(offset, max(0, (len(visible) - 1) // limit * limit))
+        return {
+            'reference_count': len(references),
+            'reference_domains': dict(sorted(domains.items())),
+            'references': {
+                'items': [
+                    {**reference, 'domains': self._skills[reference['id']]['domains']}
+                    if capabilities else reference
+                    for reference in visible[offset : offset + limit]
+                ],
+                'total': len(visible),
+                'offset': offset,
+                'limit': limit,
+            },
+        }

@@ -4,6 +4,7 @@ from sys import platform
 from dash import Dash
 from flask import Response, send_file
 
+from .catalogue_view import register_catalogue
 from .chat_composer import register_chat_composer
 from .conversation_sidebar import (
     register_conversation_sidebar,
@@ -34,6 +35,7 @@ class GuiApplication:
             update_title=None,
         )
         application.layout = GuiLayout(configuration).create_layout()
+        register_catalogue(application)
         register_skill_callbacks(application)
         register_skill_editor(application)
         register_conversation_sidebar(application)

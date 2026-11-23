@@ -1,0 +1,338 @@
+import dash_bootstrap_components as dbc
+from dash import ALL, Input, Output, State, ctx, dcc, html, no_update
+
+
+def catalogue_layout():
+    """
+    Build the read-only Catalogue tab with a shared browser for both directions.
+
+    :return The Catalogue panel and its browser-memory stores.
+    """
+    return html.Section([
+        html.Div([
+            html.H1('Catalogue'),
+            html.Small(id='catalogue-revision'),
+        ], className='catalogue-title'),
+        html.Div([
+            dbc.RadioItems(
+                id='catalogue-mode', value='capabilities',
+                options=[
+                    {'label': 'Capabilities', 'value': 'capabilities'},
+                    {'label': 'Skills', 'value': 'skills'},
+                ],
+                className='catalogue-mode', inline=True, name='catalogue-mode',
+            ),
+            html.Label('Search catalogue', htmlFor='catalogue-query', className='visually-hidden'),
+            dcc.Input(
+                id='catalogue-query', type='search', maxLength=200,
+                placeholder='Search capabilities', value='', debounce=0.3,
+                className='form-control',
+            ),
+            html.Div(dbc.Checklist(
+                id='catalogue-filter',
+                options=[{'label': 'No skill references', 'value': 'unreferenced'}],
+                value=[],
+            ), id='catalogue-filter-container'),
+        ], className='catalogue-toolbar'),
+        html.Div(id='catalogue-browser', className='catalogue-browser', **{'aria-busy': 'false'}),
+        dcc.Store(id='catalogue-state'),
+        dcc.Store(id='catalogue-result'),
+        dcc.Store(id='catalogue-request-dispatched'),
+    ], className='catalogue-screen', **{'aria-label': 'Catalogue'})
+
+
+def register_catalogue(application):
+    """
+    Connect native Dash controls to the browser's authenticated API transport.
+
+    :param application Dash application serving the workspace.
+    """
+    application.callback(
+        Output('catalogue-state', 'data'),
+        Output('catalogue-mode', 'value'),
+        Output('catalogue-query', 'value'),
+        Output('catalogue-filter', 'value'),
+        Input('mosaic-root', 'data-signed-in'),
+        Input('mosaic-root', 'data-workspace-view'),
+        Input('catalogue-mode', 'value'),
+        Input('catalogue-query', 'value'),
+        Input('catalogue-filter', 'value'),
+        Input({'type': 'catalogue-control', 'action': ALL, 'value': ALL}, 'n_clicks_timestamp'),
+        State('catalogue-state', 'data'),
+        State('catalogue-result', 'data'),
+        prevent_initial_call=True,
+    )(_navigate)
+    application.callback(
+        Output('catalogue-browser', 'children'),
+        Output('catalogue-browser', 'aria-busy'),
+        Output('catalogue-revision', 'children'),
+        Output('catalogue-filter-container', 'hidden'),
+        Output('catalogue-query', 'placeholder'),
+        Input('catalogue-state', 'data'),
+        Input('catalogue-result', 'data'),
+    )(_render)
+    application.clientside_callback(
+        """
+        function(state, view) {
+            window.mosaicCatalogueRequest?.(view === "catalogue" ? state : null);
+            return window.dash_clientside.no_update;
+        }
+        """,
+        Output('catalogue-request-dispatched', 'data'),
+        Input('catalogue-state', 'data'),
+        Input('mosaic-root', 'data-workspace-view'),
+        prevent_initial_call=True,
+    )
+
+
+def _navigate(signed_in, view, mode, query, filters, timestamps, previous, result):
+    """
+    Apply one browse action and describe the next page to request.
+
+    :param signed_in Whether the workspace has an authenticated user.
+    :param view Active workspace tab.
+    :param mode Selected browsing direction.
+    :param query Search field value.
+    :param filters Active filters.
+    :param timestamps Click timestamps for rendered buttons.
+    :param previous Previous browser state.
+    :param result Most recently received page.
+
+    :return Browser state and any programmatically updated controls.
+    """
+    unchanged = (no_update,) * 4
+    if signed_in != 'true':
+        return None, 'capabilities', '', []
+    if view != 'catalogue':
+        return unchanged
+    if previous is None:
+        return {'params': {'mode': 'capabilities'}, 'sequence': 1, 'last_click': -1}, 'capabilities', '', []
+
+    params = previous['params'].copy()
+    trigger = ctx.triggered_id
+    if trigger in ('catalogue-mode', 'catalogue-query', 'catalogue-filter'):
+        search = (query or '').strip()
+        unreferenced = mode == 'capabilities' and 'unreferenced' in (filters or [])
+        if (mode, search, unreferenced) == (
+            params['mode'], params.get('q', ''), params.get('unreferenced', False),
+        ):
+            return unchanged
+        new_params = {'mode': mode}
+        if search:
+            new_params['q'] = search
+        if trigger == 'catalogue-filter' and 'domain' in params:
+            new_params['domain'] = params['domain']
+        if unreferenced:
+            new_params['unreferenced'] = True
+        return {**previous, 'params': new_params, 'sequence': previous['sequence'] + 1}, *unchanged[1:]
+    if not isinstance(trigger, dict):
+        return unchanged
+
+    timestamp = next(
+        (group['value'] for group in ctx.inputs_list[5] if group['id'] == trigger), None,
+    )
+    if timestamp is None or timestamp <= previous['last_click']:
+        return unchanged
+
+    action, value = trigger['action'], trigger['value']
+    next_controls = unchanged[1:]
+    if action == 'domain':
+        params = {key: params[key] for key in ('mode', 'q', 'unreferenced') if key in params}
+        if value:
+            params['domain'] = value
+    elif action in ('select', 'page'):
+        params.pop('reference_domain', None)
+        params.pop('reference_offset', None)
+        if action == 'select':
+            params['selected'] = value
+        else:
+            params.pop('selected', None)
+            params['offset'] = int(value)
+    elif action in ('reference-domain', 'reference-page'):
+        selected = ((result or {}).get('data') or {}).get('selected')
+        if not selected or result.get('request') != previous:
+            return unchanged
+        params['selected'] = selected['id']
+        if action == 'reference-page':
+            params['reference_offset'] = int(value)
+        else:
+            params.pop('reference_offset', None)
+            params.pop('reference_domain', None)
+            if value:
+                params['reference_domain'] = value
+    elif action in ('open-skill', 'open-capability'):
+        target_mode = 'skills' if action == 'open-skill' else 'capabilities'
+        params = {'mode': target_mode, 'selected': value}
+        next_controls = (target_mode, '', [])
+    return {
+        'params': params, 'sequence': previous['sequence'] + 1, 'last_click': timestamp,
+    }, *next_controls
+
+
+def _button(action, value, children, *, active=None, class_name='catalogue-row'):
+    """
+    Render a native button for catalogue navigation.
+
+    :param action Navigation action.
+    :param value Action target.
+    :param children Button contents.
+    :param active Optional selection state.
+    :param class_name Classes applied to the button.
+
+    :return A Dash button.
+    """
+    return html.Button(
+        children, id={'type': 'catalogue-control', 'action': action, 'value': value},
+        type='button', className=class_name,
+        **({} if active is None else {'aria-pressed': str(active).lower()}),
+    )
+
+
+def _label(value):
+    """
+    Format a domain or catalogue identifier for display.
+
+    :param value Domain or identifier.
+
+    :return Readable name.
+    """
+    if value == '~':
+        return 'Ungrouped'
+    return value.replace('-', ' ').replace('.', ' ').capitalize()
+
+
+def _paging(action, page):
+    """
+    Render previous and next controls for a page of results.
+
+    :param action Navigation action for the page.
+    :param page Page offsets and counts returned by the API.
+
+    :return Page controls when more than one page is available.
+    """
+    offset, limit, total = page['offset'], page['limit'], page['total']
+    if total <= limit:
+        return None
+    button_class = 'btn btn-sm btn-outline-primary'
+    return html.Div([
+        _button(action, str(max(0, offset - limit)), 'Previous', class_name=button_class)
+        if offset else html.Button('Previous', disabled=True, className=button_class),
+        html.Span(f'{offset + 1:,}–{min(offset + limit, total):,} of {total:,}'),
+        _button(action, str(offset + limit), 'Next', class_name=button_class)
+        if offset + limit < total else html.Button('Next', disabled=True, className=button_class),
+    ], className='catalogue-paging')
+
+
+def _detail(item, params):
+    """
+    Show a capability or skill and its navigable references.
+
+    :param item Selected metadata and its reference page.
+    :param params Active browse parameters.
+
+    :return Children of the detail pane.
+    """
+    if item is None:
+        return [html.P('Choose a matching item to see its details.')]
+    capabilities = params['mode'] == 'capabilities'
+    contents = [
+        html.H2(_label(item['id'])), html.Code(item['id']), html.P(item['description']),
+    ]
+    if capabilities and item['inputs']:
+        contents.append(html.Dl([html.Dt('Semantic inputs'), html.Dd(', '.join(item['inputs']))]))
+    heading = 'Referencing skills' if capabilities else 'Declared capabilities'
+    contents.append(html.H3(f'{heading} ({item["reference_count"]:,})'))
+    if not item['reference_count']:
+        message = 'No skills reference this capability.' if capabilities else 'This skill declares no capabilities.'
+        return [*contents, html.P(message)]
+
+    if capabilities:
+        domain = params.get('reference_domain', '')
+        contents.extend([
+            _button('reference-domain', '', ['All skill domains', html.Span(f'{item["reference_count"]:,}')],
+                    active=not domain),
+            *[
+                _button('reference-domain', key, [_label(key), html.Span(f'{count:,}')], active=key == domain)
+                for key, count in item['reference_domains'].items()
+            ],
+        ])
+    page = item['references']
+    requirement_heading = None
+    for reference in page['items']:
+        requirement = 'Required' if reference['required'] else 'Optional'
+        if not capabilities and requirement != requirement_heading:
+            contents.append(html.H4(requirement))
+            requirement_heading = requirement
+        key = reference['id']
+        if reference['defined']:
+            contents.append(_button(
+                'open-skill' if capabilities else 'open-capability', key,
+                [html.Span([html.Strong(_label(key)), html.Code(key)]), html.Small(requirement)]
+                if capabilities else [html.Span([html.Strong(_label(key)), html.Code(key)])],
+            ))
+        else:
+            contents.append(html.Div([html.Code(key), html.Small('Missing definition')], className='catalogue-row catalogue-warning'))
+    contents.append(_paging('reference-page', page))
+    return contents
+
+
+def _render(state, result):
+    """
+    Render the visible page only when the response matches the latest request.
+
+    :param state Current navigation state.
+    :param result Latest response from the authenticated browser client.
+
+    :return Catalogue panes, busy state, revision and search controls.
+    """
+    params = (state or {}).get('params', {'mode': 'capabilities'})
+    mode = params['mode']
+    settings = (mode == 'skills', f'Search {mode}')
+    if state is None or not result or result['request'] != state:
+        return html.P('Loading catalogue…', role='status', className='catalogue-status'), 'true', '', *settings
+    if result.get('error'):
+        return html.Div([
+            html.P(result['error'], role='alert'),
+            _button('retry', '', 'Try again', class_name='btn btn-outline-primary btn-sm'),
+        ], className='catalogue-status'), 'false', '', *settings
+
+    data = result['data']
+    domain = params.get('domain', '')
+    inventory = data['inventory']
+    selected = data['selected']
+    singular = 'skill' if mode == 'skills' else 'capability'
+    count = inventory['total']
+    domains = data['domains']
+    if domain and domain not in domains:
+        domains = {**domains, domain: 0}
+    domains_pane = html.Section([
+        html.H2('Domains'),
+        html.Div([
+            _button('domain', '', ['All domains', html.Span(f'{data["total"]:,}')], active=not domain),
+            *[_button('domain', key, [_label(key), html.Span(f'{total:,}')], active=key == domain)
+              for key, total in domains.items()],
+        ], className='catalogue-scroll'),
+    ])
+    rows = []
+    for item in inventory['items']:
+        key = item['id']
+        references = item['reference_count']
+        label = ('skill' if references == 1 else 'skills') if mode == 'capabilities' else (
+            'capability' if references == 1 else 'capabilities'
+        )
+        rows.append(_button('select', key, [
+            html.Span([html.Strong(_label(key)), html.Code(key)]),
+            html.Small(f'{references:,} {label}', className='catalogue-warning' if not references else ''),
+        ], active=key == (selected or {}).get('id')))
+    inventory_pane = html.Section([
+        html.H2([
+            _label(domain) if domain else 'All domains',
+            html.Small(f'{count:,} {singular if count == 1 else mode}'),
+        ]),
+        html.Div(rows or html.P('No matches.', className='catalogue-status'), className='catalogue-scroll'),
+        _paging('page', inventory),
+    ])
+    return [
+        domains_pane, inventory_pane,
+        html.Section(_detail(selected, params), className='catalogue-detail'),
+    ], 'false', f'Git revision {data["revision"][:12]}', *settings
