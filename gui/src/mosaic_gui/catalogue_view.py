@@ -237,6 +237,35 @@ def _paging(action, page):
     ], className='catalogue-paging')
 
 
+def _endpoint_row(endpoint):
+    """
+    Show an MCP server address and the canonical targets that select it.
+
+    :param endpoint Server address and routing metadata.
+
+    :return One endpoint entry for the binding.
+    """
+    mode = endpoint['routing_mode']
+    targets = endpoint.get('target_ids', ())
+    selector = endpoint.get('target_argument_name')
+    details = []
+    if targets:
+        details.extend([
+            html.Dt('Target' if len(targets) == 1 else 'Targets'),
+            html.Dd(html.Code(', '.join(targets))),
+        ])
+    if selector:
+        details.extend([html.Dt('Tool selector'), html.Dd(html.Code(selector))])
+    return html.Li([
+        html.Div([
+            html.Strong(endpoint['name']),
+            html.Small('No target required' if mode == 'target_independent' else _label(mode.replace('_', ' '))),
+        ], className='catalogue-endpoint-heading'),
+        html.Code(endpoint['url']),
+        html.Dl(details, className='catalogue-endpoint-routing') if details else None,
+    ])
+
+
 def _binding_details(binding):
     """
     Render one tool binding as compact argument mappings and result settings.
@@ -255,14 +284,7 @@ def _binding_details(binding):
     if endpoints:
         contents.append(html.Details([
             html.Summary(f'MCP endpoints ({len(endpoints)})'),
-            html.Ul([
-                html.Li([
-                    html.Strong(endpoint['name']),
-                    html.Small(_label(endpoint['routing_mode'].replace('_', ' '))),
-                    html.Code(endpoint['url']),
-                ])
-                for endpoint in endpoints
-            ], className='catalogue-endpoint-list'),
+            html.Ul([_endpoint_row(endpoint) for endpoint in endpoints], className='catalogue-endpoint-list'),
         ], className='catalogue-endpoints'))
     if binding['arguments']:
         arguments = []

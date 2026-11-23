@@ -21,10 +21,17 @@ class CatalogueExplorer:
         if runtime is not None:
             for provider in sorted(runtime.providers, key=lambda item: item.provider_name):
                 url = urlsplit(str(provider.base_url))
+                routing = provider.routing
+                target_ids = (
+                    [routing.target_id] if routing.target_id is not None
+                    else sorted(binding.target_id for binding in routing.target_bindings)
+                )
                 endpoint = {
                     'name': provider.provider_name,
                     'url': urlunsplit((url.scheme, url.netloc.rsplit('@', 1)[-1], url.path, '', '')),
-                    'routing_mode': provider.routing.mode,
+                    'routing_mode': routing.mode,
+                    'target_ids': target_ids,
+                    'target_argument_name': routing.target_argument_name,
                 }
                 for tool_name in provider.allowed_tool_names:
                     self._endpoints[provider.provider_type, tool_name].append(endpoint)

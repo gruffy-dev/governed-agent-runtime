@@ -140,6 +140,10 @@ class TestUserWorkspaceApi(unittest.TestCase):
         return CapabilityRuntimeSnapshot.model_validate({
             'schema_version': 3,
             'snapshot_id': 'synthetic-inventory',
+            'targets': [
+                {'id': f'inventory/{name}', 'display_name': name.capitalize(), 'aliases': [name]}
+                for name in ('first', 'second', 'third')
+            ],
             'providers': [
                 {
                     'provider_name': 'inventory-mcp',
@@ -149,7 +153,23 @@ class TestUserWorkspaceApi(unittest.TestCase):
                     'base_url': 'https://synthetic-user:synthetic-value@mcp.example.com/mcp'
                     '?setting=synthetic-query#synthetic-fragment',
                     'allowed_tool_names': ['objects_list'],
-                    'routing': {'mode': 'target_independent'},
+                    'routing': {'mode': 'endpoint_per_target', 'target_id': 'inventory/first'},
+                },
+                {
+                    'provider_name': 'shared-mcp',
+                    'provider_type': 'inventory',
+                    'transport': 'streamable_http',
+                    'header_strategy': 'ada_request_context',
+                    'base_url': 'https://mcp.example.com/shared',
+                    'allowed_tool_names': ['objects_list'],
+                    'routing': {
+                        'mode': 'shared_endpoint',
+                        'target_argument_name': 'site',
+                        'target_bindings': [
+                            {'target_id': 'inventory/second', 'argument_value': 'synthetic-route-b'},
+                            {'target_id': 'inventory/third', 'argument_value': 'synthetic-route-c'},
+                        ],
+                    },
                 },
                 {
                     'provider_name': 'unrelated-mcp',
@@ -376,6 +396,7 @@ class TestUserWorkspaceApi(unittest.TestCase):
         self.assertNotIn('synthetic-query', response.text)
         self.assertNotIn('synthetic-fragment', response.text)
         self.assertNotIn('unrelated-mcp', response.text)
+        self.assertNotIn('synthetic-route-b', response.text)
         snapshot = response.json()
         self.assertEqual(snapshot['revision'], self.snapshot.commit_sha)
         self.assertEqual(snapshot['domains'], {'inventory': 2, 'storage': 1})
@@ -387,11 +408,22 @@ class TestUserWorkspaceApi(unittest.TestCase):
         self.assertEqual(binding['provider_type'], 'inventory')
         self.assertEqual(binding['tool_name'], 'objects_list')
         self.assertTrue(binding['read_only'])
-        self.assertEqual(binding['endpoints'], [{
-            'name': 'inventory-mcp',
-            'url': 'https://mcp.example.com/mcp',
-            'routing_mode': 'target_independent',
-        }])
+        self.assertEqual(binding['endpoints'], [
+            {
+                'name': 'inventory-mcp',
+                'url': 'https://mcp.example.com/mcp',
+                'routing_mode': 'endpoint_per_target',
+                'target_ids': ['inventory/first'],
+                'target_argument_name': None,
+            },
+            {
+                'name': 'shared-mcp',
+                'url': 'https://mcp.example.com/shared',
+                'routing_mode': 'shared_endpoint',
+                'target_ids': ['inventory/second', 'inventory/third'],
+                'target_argument_name': 'site',
+            },
+        ])
         self.assertEqual(binding['result']['output_field'], 'object_count')
         self.assertEqual(binding['result']['json_pointer'], '/items')
         self.assertEqual(binding['result']['maximum_collection_items'], 100)
