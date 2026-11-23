@@ -128,9 +128,7 @@ def _navigate(signed_in, view, mode, query, filters, timestamps, previous, resul
     if not isinstance(trigger, dict):
         return unchanged
 
-    timestamp = next(
-        (group['value'] for group in ctx.inputs_list[5] if group['id'] == trigger), None,
-    )
+    timestamp = ctx.triggered[0]['value']
     if timestamp is None or timestamp <= previous['last_click']:
         return unchanged
 
@@ -235,14 +233,17 @@ def _detail(item, params):
     if item is None:
         return [html.P('Choose a matching item to see its details.')]
     capabilities = params['mode'] == 'capabilities'
-    metadata = [html.Dt('Identifier'), html.Dd(html.Code(item['id']))]
-    if capabilities and item['inputs']:
-        metadata.extend([html.Dt('Semantic inputs'), html.Dd(', '.join(item['inputs']))])
+    key = item['id']
     contents = [
-        html.H2(_label(item['id'])),
+        html.H2(html.Code(key) if capabilities else _label(key)),
         html.P(item['description']),
-        html.Dl(metadata),
     ]
+    if capabilities and item['inputs']:
+        contents.append(html.Dl([
+            html.Dt('Semantic inputs'), html.Dd(', '.join(item['inputs'])),
+        ]))
+    if not capabilities:
+        contents.append(html.Dl([html.Dt('Identifier'), html.Dd(html.Code(key))]))
     heading = 'Referencing skills' if capabilities else 'Declared capabilities'
     contents.append(html.H3(f'{heading} ({item["reference_count"]:,})'))
     if not item['reference_count']:
@@ -268,7 +269,7 @@ def _detail(item, params):
             requirement_heading = requirement
         key = reference['id']
         if reference['defined']:
-            label = [html.Strong(_label(key))]
+            label = [html.Strong(_label(key) if capabilities else html.Code(key))]
             if capabilities:
                 label.append(html.Small(requirement))
             contents.append(_button(
@@ -325,7 +326,7 @@ def _render(state, result):
             'capability' if references == 1 else 'capabilities'
         )
         rows.append(_button('select', key, [
-            html.Strong(_label(key)),
+            html.Strong(html.Code(key) if mode == 'capabilities' else _label(key)),
             html.Small(f'{references:,} {label}', className='catalogue-warning' if not references else ''),
         ], active=key == (selected or {}).get('id')))
     inventory_pane = html.Section([

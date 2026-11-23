@@ -1,3 +1,4 @@
+import json
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -210,6 +211,48 @@ class TestGuiApplication(unittest.TestCase):
         ):
             with client.get('/assets/' + asset) as asset_response:
                 self.assertEqual(asset_response.status_code, 200)
+
+    def test_catalogue_ignores_an_unset_timestamp_and_handles_a_click(self) -> None:
+        application = GuiApplication.create_application(GuiConfiguration())
+        client = application.server.test_client()
+        output = next(key for key in application.callback_map if 'catalogue-state.data' in key)
+        button_id = {'type': 'catalogue-control', 'action': 'domain', 'value': 'inventory'}
+        timestamp_property = 'n_clicks_timestamp'
+        trigger = json.dumps(button_id, sort_keys=True, separators=(',', ':'))
+        request = {
+            'output': output,
+            'outputs': [
+                {'id': item.component_id, 'property': item.component_property}
+                for item in application.callback_map[output]['output']
+            ],
+            'changedPropIds': [f'{trigger}.{timestamp_property}'],
+            'inputs': [
+                {'id': 'mosaic-root', 'property': 'data-signed-in', 'value': 'true'},
+                {'id': 'mosaic-root', 'property': 'data-workspace-view', 'value': 'catalogue'},
+                {'id': 'catalogue-mode', 'property': 'value', 'value': 'capabilities'},
+                {'id': 'catalogue-query', 'property': 'value', 'value': ''},
+                {'id': 'catalogue-filter', 'property': 'value', 'value': []},
+                [{'id': button_id, 'property': timestamp_property}],
+            ],
+            'state': [
+                {'id': 'catalogue-state', 'property': 'data', 'value': {
+                    'params': {'mode': 'capabilities'}, 'sequence': 1, 'last_click': -1,
+                }},
+                {'id': 'catalogue-result', 'property': 'data', 'value': None},
+            ],
+        }
+        response = client.post('/_dash-update-component', json=request)
+        self.assertIn(response.status_code, (200, 204))
+        self.assertEqual((response.get_json(silent=True) or {}).get('response', {}), {})
+
+        request['inputs'][-1][0]['value'] = 123
+        response = client.post('/_dash-update-component', json=request)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.get_json()['response']['catalogue-state']['data'], {
+            'params': {'mode': 'capabilities', 'domain': 'inventory'},
+            'sequence': 2,
+            'last_click': 123,
+        })
 
     def test_no_logo_route_without_private_branding_and_no_api_proxy(self) -> None:
         client = GuiApplication.create_application().server.test_client()
