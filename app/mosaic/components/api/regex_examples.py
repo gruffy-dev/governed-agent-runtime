@@ -6,6 +6,12 @@ from string import ascii_letters, ascii_lowercase, digits
 _MAX_LENGTH = 64
 _MAX_MATCH_WORK = 4096
 _CHARACTERS = ascii_letters + digits + '-._ '
+_EXAMPLE_WORDS = ('app', 'demo', 'team', 'blue', 'north', 'orders', 'queue', 'service', 'worker')
+_EXAMPLE_NUMBERS = ('12', '24', '101', '2026', '1234567890')
+_READABLE_VALUES = (
+    *_EXAMPLE_WORDS, *_EXAMPLE_NUMBERS,
+    'app-2', 'team-blue', 'demo24', 'worker_12', 'orders.queue', 'service2026',
+)
 _CATEGORIES = {
     'CATEGORY_DIGIT': digits,
     'CATEGORY_NOT_DIGIT': ascii_lowercase,
@@ -36,20 +42,35 @@ def regex_examples(pattern: str) -> tuple[str, ...]:
             return ()
         matcher = re.compile(pattern)
         random = Random(0)
-        examples = set()
-        for _ in range(16):
-            try:
-                sample = _sample(tree, random)
-            except OverflowError:
-                continue
-            if not sample or not sample.isprintable() or sample in examples:
-                continue
-            if _match_work(tree, len(sample)) <= _MAX_MATCH_WORK and matcher.fullmatch(sample):
-                examples.add(sample)
+        minimum, maximum = tree.getwidth()
+        examples = {
+            sample
+            for word in _READABLE_VALUES
+            for sample in (word, word.upper())
+            if minimum <= len(sample) <= min(maximum, _MAX_LENGTH)
+            and _match_work(tree, sample) <= _MAX_MATCH_WORK
+            and matcher.fullmatch(sample)
+        }
+        if len(examples) < 3:
+            for _ in range(16):
+                try:
+                    sample = _sample(tree, random)
+                except OverflowError:
+                    continue
+                if not sample or not sample.isprintable() or sample in examples:
+                    continue
+                if _match_work(tree, sample) <= _MAX_MATCH_WORK and matcher.fullmatch(sample):
+                    examples.add(sample)
         ordered = sorted(examples, key=lambda sample: (len(sample), sample))
-        if len(ordered) < 3:
+        if len(ordered) <= 3:
             return tuple(ordered)
-        return ordered[0], ordered[len(ordered) // 2], ordered[-1]
+        longest = ordered[-1]
+        word = next((sample for sample in ordered[:-1] if sample.isalpha()), ordered[0])
+        remaining = [sample for sample in ordered if sample not in (word, longest)]
+        varied = next((
+            sample for sample in remaining if any(char in sample for char in '-._/')
+        ), remaining[len(remaining) // 2])
+        return word, varied, longest
     except (AttributeError, IndexError, KeyError, OverflowError, RecursionError, ValueError, re.error):
         return ()
 
@@ -88,8 +109,11 @@ def _sample(tree, random: Random) -> str:
             width = repeated.getwidth()[0]
             if width == 0 or width * minimum > _MAX_LENGTH:
                 raise ValueError('Unsupported repetition for catalogue examples')
-            count = random.randint(minimum, min(maximum, minimum + 2, _MAX_LENGTH // width))
-            token = ''.join(_sample(repeated, random) for _ in range(count))
+            maximum = min(maximum, _MAX_LENGTH // width)
+            token = _sample_word(repeated, minimum, maximum, random)
+            if token is None:
+                count = random.randint(minimum, min(maximum, minimum + 2))
+                token = ''.join(_sample(repeated, random) for _ in range(count))
         else:
             raise ValueError('Unsupported regex for catalogue examples')
         length += len(token)
@@ -97,6 +121,37 @@ def _sample(tree, random: Random) -> str:
             raise OverflowError('Catalogue example exceeds the length limit')
         tokens.append(token)
     return ''.join(tokens)
+
+
+def _sample_word(tree, minimum: int, maximum: int, random: Random) -> str | None:
+    """
+    Find a readable value for a repeated character class.
+
+    :param tree Parsed repeated sequence.
+    :param minimum Minimum repeat length.
+    :param maximum Maximum repeat length within the example limit.
+    :param random Seeded source of variation.
+
+    :return A matching word, number or useful prefix if available.
+    """
+    if len(tree) != 1 or maximum == 0:
+        return None
+    opcode, value = tree[0]
+    if opcode.name == 'IN':
+        characters = _character_class(value)
+    elif opcode.name == 'CATEGORY':
+        characters = _CATEGORIES[value.name]
+    elif opcode.name == 'ANY':
+        characters = _CHARACTERS
+    else:
+        return None
+    candidates = [
+        prefix
+        for word in (*_EXAMPLE_WORDS, *_EXAMPLE_NUMBERS)
+        for prefix in (word[:maximum], word[:maximum].upper())
+        if len(prefix) >= minimum and all(char in characters for char in prefix)
+    ]
+    return random.choice(candidates) if candidates else None
 
 
 def _character_class(items) -> str:
@@ -114,9 +169,8 @@ def _character_class(items) -> str:
             choices.append(chr(value))
         elif opcode.name == 'RANGE':
             low, high = value
-            if negated:
-                choices.extend(char for char in _CHARACTERS if low <= ord(char) <= high)
-            else:
+            choices.extend(char for char in _CHARACTERS if low <= ord(char) <= high)
+            if not negated:
                 choices.extend(chr(code) for code in (low, (low + high) // 2, high))
         elif opcode.name == 'CATEGORY':
             if negated:
@@ -129,12 +183,12 @@ def _character_class(items) -> str:
     return ''.join(dict.fromkeys(char for char in choices if char.isprintable()))
 
 
-def _match_work(tree, length: int) -> int:
+def _match_work(tree, sample: str) -> int:
     """
     Bound the branching work before validating a candidate with Python's matcher.
 
     :param tree Parsed regex sequence.
-    :param length Length of the generated candidate.
+    :param sample Candidate text to be verified.
 
     :return Conservative number of possible matching paths.
     """
@@ -142,16 +196,20 @@ def _match_work(tree, length: int) -> int:
     for opcode, value in tree:
         operation = opcode.name
         if operation == 'SUBPATTERN':
-            paths *= _match_work(value[3], length)
+            paths *= _match_work(value[3], sample)
         elif operation == 'BRANCH':
-            paths *= sum(_match_work(branch, length) for branch in value[1])
+            paths *= sum(_match_work(branch, sample) for branch in value[1])
         elif operation in _REPEATS:
             minimum, maximum, repeated = value
             width = repeated.getwidth()[0]
             if width == 0:
                 return _MAX_MATCH_WORK + 1
-            count = min(maximum, length // width)
-            paths *= max(1, count - minimum + 1) * _match_work(repeated, length) ** count
+            count = min(maximum, len(sample) // width)
+            first_opcode, first_value = repeated[0]
+            if first_opcode.name == 'LITERAL' and chr(first_value) in '-._/':
+                # Each repeat consumes one separator, regardless of regex flags.
+                count = min(count, sample.count(chr(first_value)))
+            paths *= max(1, count - minimum + 1) * _match_work(repeated, sample) ** count
         elif operation not in ('LITERAL', 'NOT_LITERAL', 'ANY', 'IN', 'CATEGORY') and (
             operation != 'AT' or value.name not in _ANCHORS
         ):

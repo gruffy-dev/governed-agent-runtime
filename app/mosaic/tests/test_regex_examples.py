@@ -35,3 +35,14 @@ class TestRegexExamples(unittest.TestCase):
         ):
             with self.subTest(pattern=pattern):
                 self.assertEqual(regex_examples(pattern), ())
+
+    def test_prefers_readable_examples_when_the_pattern_allows_them(self) -> None:
+        """
+        Verify complete words, useful prefixes and readable numeric examples.
+        """
+        namespaces = regex_examples(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
+        self.assertIn('app', namespaces)
+        self.assertTrue(any('-' in namespace for namespace in namespaces))
+        self.assertIn('demo-app', regex_examples(r'demo-[a-z]+'))
+        self.assertIn('app', regex_examples(r'[a-z]{3}'))
+        self.assertIn('101', regex_examples(r'\d{3}'))
