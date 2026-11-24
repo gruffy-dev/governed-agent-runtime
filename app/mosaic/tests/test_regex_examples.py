@@ -41,8 +41,24 @@ class TestRegexExamples(unittest.TestCase):
         Verify complete words, useful prefixes and readable numeric examples.
         """
         namespaces = regex_examples(r'^[a-z0-9]+(?:-[a-z0-9]+)*$')
-        self.assertIn('app', namespaces)
+        self.assertTrue(any(namespace.isalpha() for namespace in namespaces))
         self.assertTrue(any('-' in namespace for namespace in namespaces))
-        self.assertIn('demo-app', regex_examples(r'demo-[a-z]+'))
-        self.assertIn('app', regex_examples(r'[a-z]{3}'))
-        self.assertIn('101', regex_examples(r'\d{3}'))
+        self.assertEqual(len(regex_examples(r'demo-[a-z]+')), 3)
+        short_words = regex_examples(r'[a-z]{3}')
+        self.assertEqual(len(short_words), 3)
+        self.assertTrue(set(short_words).issubset(
+            {'app', 'bay', 'box', 'hub', 'lab', 'map', 'oak', 'sun', 'web'}
+        ))
+        self.assertTrue(set(regex_examples(r'\d{3}')).issubset(
+            {'101', '123', '202', '205', '360', '409'}
+        ))
+
+    def test_uses_stable_choices_that_vary_with_the_pattern(self) -> None:
+        """
+        Verify equivalent regexes can show different words and regeneration is stable.
+        """
+        pattern = r'^[a-z]+$'
+        examples = regex_examples(pattern)
+        self.assertNotEqual(set(examples), set(regex_examples(r'[a-z]+')))
+        regex_examples.cache_clear()
+        self.assertEqual(regex_examples(pattern), examples)

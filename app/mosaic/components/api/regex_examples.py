@@ -6,11 +6,18 @@ from string import ascii_letters, ascii_lowercase, digits
 _MAX_LENGTH = 64
 _MAX_MATCH_WORK = 4096
 _CHARACTERS = ascii_letters + digits + '-._ '
-_EXAMPLE_WORDS = ('app', 'demo', 'team', 'blue', 'north', 'orders', 'queue', 'service', 'worker')
-_EXAMPLE_NUMBERS = ('12', '24', '101', '2026', '1234567890')
+_EXAMPLE_WORDS = (
+    'app', 'batch', 'bay', 'blue', 'box', 'cache', 'catalogue', 'client', 'demo',
+    'events', 'garden', 'green', 'harbour', 'hub', 'ingest', 'inventory', 'lab',
+    'lake', 'logs', 'map', 'north', 'oak', 'orders', 'portal', 'queue', 'river',
+    'sample', 'search', 'service', 'south', 'status', 'storage', 'sun', 'team',
+    'web', 'worker',
+)
+_EXAMPLE_NUMBERS = ('12', '24', '42', '101', '205', '360', '2026', '4096', '1234567890')
 _READABLE_VALUES = (
     *_EXAMPLE_WORDS, *_EXAMPLE_NUMBERS,
-    'app-2', 'team-blue', 'demo24', 'worker_12', 'orders.queue', 'service2026',
+    'app-2', 'team-blue', 'north-cache', 'garden-42', 'demo24', 'portal205',
+    'worker_12', 'status_24', 'orders.queue', 'inventory.events', 'service2026',
 )
 _CATEGORIES = {
     'CATEGORY_DIGIT': digits,
@@ -41,7 +48,7 @@ def regex_examples(pattern: str) -> tuple[str, ...]:
         if tree.getwidth()[0] > _MAX_LENGTH:
             return ()
         matcher = re.compile(pattern)
-        random = Random(0)
+        random = Random(pattern)
         minimum, maximum = tree.getwidth()
         examples = {
             sample
@@ -64,13 +71,14 @@ def regex_examples(pattern: str) -> tuple[str, ...]:
         ordered = sorted(examples, key=lambda sample: (len(sample), sample))
         if len(ordered) <= 3:
             return tuple(ordered)
-        longest = ordered[-1]
-        word = next((sample for sample in ordered[:-1] if sample.isalpha()), ordered[0])
-        remaining = [sample for sample in ordered if sample not in (word, longest)]
-        varied = next((
-            sample for sample in remaining if any(char in sample for char in '-._/')
-        ), remaining[len(remaining) // 2])
-        return word, varied, longest
+        words = [sample for sample in ordered if sample.isalpha()]
+        word = random.choice(words or ordered)
+        remaining = [sample for sample in ordered if sample != word]
+        separated = [sample for sample in remaining if any(char in sample for char in '-._/')]
+        varied = random.choice(separated or remaining)
+        remaining.remove(varied)
+        longer = random.choice(remaining[len(remaining) // 2:])
+        return word, varied, longer
     except (AttributeError, IndexError, KeyError, OverflowError, RecursionError, ValueError, re.error):
         return ()
 
