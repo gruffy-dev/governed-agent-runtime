@@ -9,6 +9,7 @@ outputs/
 *.md
 !/README.md
 !/gui/README.md
+!/RELEASE_NOTES.md
 
 # Local runtime data
 .local/
