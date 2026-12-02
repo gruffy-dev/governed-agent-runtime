@@ -68,8 +68,8 @@ export class WorkspaceController {
          */
         const mount = () => {
             const root = document.getElementById("mosaic-root");
-            const signInControl = root?.dataset.authMode === "oidc" ? "sign-in-error" : "token-input-slot";
-            if (!root || !window.dash_clientside?.set_props || !document.getElementById(signInControl)) return false;
+            const mountTarget = root?.dataset.authMode === "oidc" ? "workspace-main" : "token-input-slot";
+            if (!root || !window.dash_clientside?.set_props || !document.getElementById(mountTarget)) return false;
             if (!root.dataset.mounted) {root.dataset.mounted = "true"; new WorkspaceController(root);}
             return true;
         };

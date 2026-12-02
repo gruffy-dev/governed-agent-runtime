@@ -4,7 +4,7 @@ import {WorkspaceController} from "../src/mosaic_gui/assets/workspace_controller
 
 class TestWorkspaceController {
     static setup(initialState = {}) {
-        const originals = Object.fromEntries(["document", "window", "fetch", "requestAnimationFrame", "setInterval", "clearInterval", "performance"].map(key => [key, globalThis[key]]));
+        const originals = Object.fromEntries(["document", "window", "fetch", "requestAnimationFrame", "setInterval", "clearInterval", "performance", "MutationObserver"].map(key => [key, globalThis[key]]));
         const elements = new Map();
         const listeners = new Map();
         const requests = [];
@@ -14,8 +14,13 @@ class TestWorkspaceController {
                 setAttribute() {}, append() {}, addEventListener(name, callback) {listeners.set(id + ":" + name, callback);}, querySelectorAll: () => []});
             return elements.get(id);
         };
-        globalThis.document = {createElement: () => element("pilot-token"), getElementById: element,
+        globalThis.document = {createElement: () => element("pilot-token"),
+            getElementById: id => initialState.oidc && id === "sign-in-error" ? null : element(id),
             addEventListener: (name, callback) => listeners.set(name, callback)};
+        globalThis.MutationObserver = class {
+            observe() {}
+            disconnect() {}
+        };
         globalThis.window = {addEventListener() {}, confirm: () => true, dash_clientside: {set_props: (id, props) => Object.assign(element(id), props)}};
         globalThis.requestAnimationFrame = callback => callback();
         const detail = {conversation_id: "synthetic-chat", title: null, can_continue: true, is_interrupted: false, messages: initialState.messages || [], latest_job: initialState.latestJob || null};
@@ -109,7 +114,12 @@ class TestWorkspaceController {
             throw new Error("Unexpected synthetic request: " + path);
         };
         const dataset = state.oidc ? {backendUrl: "", authMode: "oidc"} : {backendUrl: "https://api.example.com"};
-        new WorkspaceController({dataset});
+        if (state.oidc) {
+            Object.assign(element("mosaic-root").dataset, dataset);
+            WorkspaceController.start();
+        } else {
+            new WorkspaceController({dataset});
+        }
         return {element, requests, state, timers,
             tick: milliseconds => {state.now += milliseconds; for (const callback of timers.values()) callback();},
             click: id => {
