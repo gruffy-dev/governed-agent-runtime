@@ -14,11 +14,45 @@ class GuiLayout:
         """
         self._configuration = configuration
 
-    def create_layout(self) -> html.Div:
+    def create_corporate_layout(self, label: str | None, logout_token: str | None) -> html.Div:
         """
-        Create sign-in and workspace controls; browser-only code owns interaction state.
+        Show the corporate sign-in pilot using the existing branded shell.
 
-        :return: Accessible Bootstrap-based MOSAIC page without stored credentials.
+        :param label Verified account label when signed in.
+        :param logout_token Form token for ending the current browser session.
+
+        :return Corporate sign-in or session confirmation screen.
+        """
+        if label is None:
+            controls = [
+                html.H2('Sign in to your workspace'),
+                dbc.Button(
+                    'Sign in with your corporate account', href='/auth/login',
+                    color='primary', className='w-100 sign-in-button', external_link=True,
+                ),
+            ]
+        else:
+            controls = [
+                html.H2('Signed in'),
+                html.P(label, className='text-muted'),
+                html.Form(
+                    [
+                        dcc.Input(type='hidden', name='logout_token', value=logout_token),
+                        dbc.Button('Sign out', color='primary', type='submit', className='w-100'),
+                    ],
+                    action='/auth/logout', method='post',
+                ),
+            ]
+        return html.Div([
+            self._header(),
+            html.Main(self._sign_in_screen(controls), className='page-main'),
+        ])
+
+    def _header(self) -> html.Header:
+        """
+        Build the shared workspace branding and account header.
+
+        :return Branded header with account controls.
         """
         logo = html.Img(src='/assets/tangram.svg', alt='', className='mosaic-symbol')
         organisation_logo = (
@@ -36,54 +70,142 @@ class GuiLayout:
                 )
             ]
         )
-        return html.Div(
+        return html.Header(
             [
-                html.Header(
+                html.Div(
                     [
-                        html.Div(
+                        *organisation_logo,
+                        *(
                             [
-                                *organisation_logo,
-                                *(
-                                    [
-                                        html.Span(
-                                            className='brand-divider',
-                                            **{'aria-hidden': 'true'},
-                                        )
-                                    ]
-                                    if organisation_logo
-                                    else []
-                                ),
-                                logo,
-                                html.Div(
-                                    [
-                                        html.Span('MOSAIC', className='wordmark'),
-                                        html.Span(
-                                            'Agent workspace', className='brand-caption'
-                                        ),
-                                    ]
-                                ),
-                            ],
-                            className='brand',
+                                html.Span(
+                                    className='brand-divider',
+                                    **{'aria-hidden': 'true'},
+                                )
+                            ]
+                            if organisation_logo
+                            else []
                         ),
+                        logo,
                         html.Div(
                             [
-                                dbc.Badge(
-                                    'PILOT', color='light', className='pilot-badge'
+                                html.Span('MOSAIC', className='wordmark'),
+                                html.Span(
+                                    'Agent workspace', className='brand-caption'
                                 ),
-                                html.Div(id='user-label', className='user-label'),
-                                dbc.Button(
-                                    'Sign out',
-                                    id='sign-out',
-                                    color='link',
-                                    className='sign-out-button',
-                                    style={'display': 'none'},
-                                ),
-                            ],
-                            className='header-actions',
+                            ]
                         ),
                     ],
-                    className='workspace-header',
+                    className='brand',
                 ),
+                html.Div(
+                    [
+                        dbc.Badge(
+                            'PILOT', color='light', className='pilot-badge'
+                        ),
+                        html.Div(id='user-label', className='user-label'),
+                        dbc.Button(
+                            'Sign out',
+                            id='sign-out',
+                            color='link',
+                            className='sign-out-button',
+                            style={'display': 'none'},
+                        ),
+                    ],
+                    className='header-actions',
+                ),
+            ],
+            className='workspace-header',
+        )
+
+    @staticmethod
+    def _sign_in_screen(controls: list | None = None) -> html.Div:
+        """
+        Render the shared sign-in presentation with the selected account controls.
+
+        :param controls Corporate sign-in controls when corporate mode is selected.
+
+        :return Branded sign-in screen.
+        """
+        if controls is None:
+            controls = [
+                html.H2('Sign in to your workspace'),
+                html.P(
+                    'Use the access token provided by your administrator.',
+                    className='text-muted',
+                ),
+                dbc.Form(
+                    [
+                        dbc.Label(
+                            'Access token',
+                            html_for='pilot-token',
+                        ),
+                        html.Div(id='token-input-slot'),
+                        dbc.Button(
+                            'Sign in',
+                            id='sign-in',
+                            color='primary',
+                            className='w-100 sign-in-button',
+                            type='submit',
+                        ),
+                    ],
+                    id='sign-in-form',
+                ),
+                dbc.Alert(
+                    id='sign-in-error',
+                    color='danger',
+                    is_open=False,
+                    className='mt-3',
+                ),
+                html.P(
+                    'Your token is exchanged for a protected browser cookie.',
+                    className='sign-in-note',
+                ),
+            ]
+        return html.Div(
+            [
+                html.Section(
+                    [
+                        html.H1(
+                            [
+                                'Intelligence,',
+                                html.Br(),
+                                html.Span('orchestrated.'),
+                            ]
+                        ),
+                    ],
+                    className='login-introduction',
+                ),
+                dbc.Card(
+                    dbc.CardBody(
+                        [
+                            html.Img(
+                                src='/assets/tangram.svg',
+                                alt='',
+                                className='sign-in-symbol',
+                            ),
+                            *controls,
+                            html.P(
+                                'Built on Ada',
+                                className='foundation-credit',
+                            ),
+                        ]
+                    ),
+                    className='sign-in-card',
+                ),
+            ],
+            id='login-screen',
+            className='login-screen',
+        )
+
+    def create_layout(self) -> html.Div:
+        """
+        Create sign-in and workspace controls; browser-only code owns interaction state.
+
+        :return: Accessible Bootstrap-based MOSAIC page without stored credentials.
+        """
+        return html.Div(
+            [
+                self._header(),
                 html.Nav(
                     [
                         html.Button('Chat', id='show-chat', type='button'),
@@ -96,72 +218,7 @@ class GuiLayout:
                 ),
                 html.Main(
                     [
-                        html.Div(
-                            [
-                                html.Section(
-                                    [
-                                        html.H1(
-                                            [
-                                                'Intelligence,',
-                                                html.Br(),
-                                                html.Span('orchestrated.'),
-                                            ]
-                                        ),
-                                    ],
-                                    className='login-introduction',
-                                ),
-                                dbc.Card(
-                                    dbc.CardBody(
-                                        [
-                                            html.Img(
-                                                src='/assets/tangram.svg',
-                                                alt='',
-                                                className='sign-in-symbol',
-                                            ),
-                                            html.H2('Sign in to your workspace'),
-                                            html.P(
-                                                'Use the access token provided by your administrator.',
-                                                className='text-muted',
-                                            ),
-                                            dbc.Form(
-                                                [
-                                                    dbc.Label(
-                                                        'Access token',
-                                                        html_for='pilot-token',
-                                                    ),
-                                                    html.Div(id='token-input-slot'),
-                                                    dbc.Button(
-                                                        'Sign in',
-                                                        id='sign-in',
-                                                        color='primary',
-                                                        className='w-100 sign-in-button',
-                                                        type='submit',
-                                                    ),
-                                                ],
-                                                id='sign-in-form',
-                                            ),
-                                            dbc.Alert(
-                                                id='sign-in-error',
-                                                color='danger',
-                                                is_open=False,
-                                                className='mt-3',
-                                            ),
-                                            html.P(
-                                                'Your token is exchanged for a protected browser cookie.',
-                                                className='sign-in-note',
-                                            ),
-                                            html.P(
-                                                'Built on Ada',
-                                                className='foundation-credit',
-                                            ),
-                                        ]
-                                    ),
-                                    className='sign-in-card',
-                                ),
-                            ],
-                            id='login-screen',
-                            className='login-screen',
-                        ),
+                        self._sign_in_screen(),
                         html.Div(
                             [
                                 html.Aside(

@@ -1,8 +1,9 @@
+from os import getenv
 from pathlib import Path
 from sys import platform
 
-from dash import Dash
-from flask import Response, send_file
+from dash import Dash, html
+from flask import Response, has_request_context, send_file
 
 from .catalogue_view import register_catalogue
 from .chat_composer import register_chat_composer
@@ -12,6 +13,7 @@ from .conversation_sidebar import (
 )
 from .gui_configuration import GuiConfiguration
 from .gui_layout import GuiLayout
+from .oidc_sign_in import OidcSignIn
 from .skill_editor import register_skill_editor
 from .skill_views import register_skill_callbacks
 from .transcript_renderer import TranscriptRenderer
@@ -34,14 +36,33 @@ class GuiApplication:
             title='MOSAIC | Agent workspace',
             update_title=None,
         )
-        application.layout = GuiLayout(configuration).create_layout()
-        register_catalogue(application)
-        register_skill_callbacks(application)
-        register_skill_editor(application)
-        register_conversation_sidebar(application)
-        register_sidebar_visibility(application)
-        register_chat_composer(application)
-        TranscriptRenderer.register(application)
+        layout = GuiLayout(configuration)
+        if configuration.auth_mode == 'oidc':
+            sign_in = OidcSignIn(configuration, getenv('SSL_CERT_FILE'))
+            sign_in.register(application.server)
+
+            def corporate_layout() -> html.Div:
+                """
+                Render the corporate sign-in screen for the requesting browser.
+
+                :return Sign-in screen or confirmation for a verified Dash session.
+                """
+                session = sign_in.current_session() if has_request_context() else None
+                return layout.create_corporate_layout(
+                    session.label if session else None,
+                    session.logout_token if session else None,
+                )
+
+            application.layout = corporate_layout
+        else:
+            application.layout = layout.create_layout()
+            register_catalogue(application)
+            register_skill_callbacks(application)
+            register_skill_editor(application)
+            register_conversation_sidebar(application)
+            register_sidebar_visibility(application)
+            register_chat_composer(application)
+            TranscriptRenderer.register(application)
         application.index_string = """<!DOCTYPE html>
 <html><head>{%metas%}<title>{%title%}</title>
 <link rel="icon" type="image/svg+xml" href="/assets/tangram.svg">{%css%}</head>
@@ -59,11 +80,16 @@ class GuiApplication:
             response.headers['Cache-Control'] = 'no-store'
             response.headers['X-Content-Type-Options'] = 'nosniff'
             response.headers['Referrer-Policy'] = 'no-referrer'
+            connect_sources = "'self'"
+            form_sources = "'self'"
+            if configuration.auth_mode == 'pilot':
+                connect_sources += f' {configuration.backend_url}'
+                form_sources = "'none'"
             response.headers['Content-Security-Policy'] = (
                 "default-src 'self'; script-src 'self' 'unsafe-inline'; "
                 "style-src 'self' 'unsafe-inline'; img-src 'self' data:; "
-                f"connect-src 'self' {configuration.backend_url}; "
-                "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'none'"
+                f"connect-src {connect_sources}; "
+                f"object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action {form_sources}"
             )
             return response
 

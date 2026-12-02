@@ -4,11 +4,29 @@ from pathlib import Path
 from sys import platform
 from typing import Literal, Self
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 
 class GuiConfiguration(BaseModel):
-    model_config = ConfigDict(extra='forbid', frozen=True, validate_default=True)
+    model_config = ConfigDict(
+        extra='forbid', frozen=True, validate_default=True, hide_input_in_errors=True
+    )
+
+    auth_mode: Literal['pilot', 'oidc'] = Field(
+        default_factory=lambda: os.getenv('MOSAIC_GUI_AUTH_MODE', 'pilot'),
+    )
+    oidc_discovery_url: AnyHttpUrl | None = Field(
+        default_factory=lambda: os.getenv('MOSAIC_GUI_OIDC_DISCOVERY_URL') or None,
+    )
+    oidc_client_id: str | None = Field(
+        default_factory=lambda: os.getenv('MOSAIC_GUI_OIDC_CLIENT_ID') or None,
+    )
+    oidc_client_secret: SecretStr | None = Field(
+        default_factory=lambda: os.getenv('MOSAIC_GUI_OIDC_CLIENT_SECRET') or None,
+    )
+    oidc_redirect_uri: str | None = Field(
+        default_factory=lambda: os.getenv('MOSAIC_GUI_OIDC_REDIRECT_URI') or None,
+    )
 
     backend_url: str = Field(
         default_factory=lambda: os.getenv(
@@ -66,6 +84,30 @@ class GuiConfiguration(BaseModel):
         :raises ValueError: If the origin, TLS configuration or PNG is invalid.
         :raises OSError: If a configured file cannot be read.
         """
+        if self.auth_mode == 'oidc':
+            if not all((
+                self.oidc_discovery_url,
+                self.oidc_client_id,
+                self.oidc_client_secret,
+                self.oidc_redirect_uri,
+            )):
+                raise ValueError(
+                    'OIDC requires a discovery URL, client ID, client secret and redirect URI.'
+                )
+            redirect_url = AnyHttpUrl(self.oidc_redirect_uri)
+            for oidc_url in (self.oidc_discovery_url, redirect_url):
+                if (
+                    oidc_url.scheme != 'https'
+                    or oidc_url.username is not None
+                    or oidc_url.password is not None
+                    or oidc_url.query is not None
+                    or oidc_url.fragment is not None
+                ):
+                    raise ValueError(
+                        'OIDC URLs require HTTPS and cannot include credentials, queries or fragments.'
+                    )
+            if redirect_url.path != '/auth/callback':
+                raise ValueError('The OIDC redirect URI must end in /auth/callback.')
         if self.scheme == 'http':
             if self.tls_cert_file is not None or self.tls_key_file is not None:
                 raise ValueError('TLS files require MOSAIC_GUI_SCHEME=https.')
