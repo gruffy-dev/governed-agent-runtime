@@ -230,9 +230,9 @@ class OidcSignIn:
         expires_at = min(float(claims['exp']), time() + self._session_lifetime)
         if not isinstance(subject, str) or not subject or expires_at <= time():
             raise ValueError('The identity is missing or expired.')
-        label = self._verified_email(claims)
+        label = self._display_email(claims)
         if label is None:
-            label = self._fetch_verified_email(
+            label = self._fetch_userinfo_email(
                 metadata.get('userinfo_endpoint'), subject, tokens['access_token']
             )
         if label is None:
@@ -242,7 +242,7 @@ class OidcSignIn:
             label=label, logout_token=token_urlsafe(32), tokens=dict(tokens), deadline=expires_at,
         )
 
-    def _fetch_verified_email(
+    def _fetch_userinfo_email(
         self, endpoint: str | None, subject: str, access_token: str
     ) -> str | None:
         """
@@ -252,7 +252,7 @@ class OidcSignIn:
         :param subject Subject verified in the ID token.
         :param access_token Access token issued during the same sign-in.
 
-        :return Verified email when available.
+        :return Email for display when available.
         """
         if not endpoint:
             return None
@@ -267,19 +267,19 @@ class OidcSignIn:
         if profile.get('sub') != subject:
             current_app.logger.warning('Single Sign-On UserInfo subject did not match the ID token.')
             return None
-        return self._verified_email(profile)
+        return self._display_email(profile)
 
     @staticmethod
-    def _verified_email(claims: dict) -> str | None:
+    def _display_email(claims: dict) -> str | None:
         """
-        Select a verified email address for display.
+        Select an account email for display, allowing a missing verification flag.
 
         :param claims Claims from the verified ID token or matching UserInfo response.
 
-        :return Verified email address, if supplied.
+        :return Account email address, if supplied and eligible for display.
         """
         email = claims.get('email')
-        if claims.get('email_verified') is True and isinstance(email, str) and email.strip():
+        if claims.get('email_verified', True) is True and isinstance(email, str) and email.strip():
             return email.strip()
         return None
 

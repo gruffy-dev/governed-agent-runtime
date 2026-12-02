@@ -187,19 +187,22 @@ class TestOidcSignIn(unittest.TestCase):
         self.assertIn('signed-in@example.com', layout)
         self.assertEqual(self.userinfo_requests, 0)
 
-    def test_userinfo_email_requires_matching_subject_and_verification(self) -> None:
+    def test_userinfo_email_requires_matching_subject_and_accepts_missing_verification(self) -> None:
         """
-        Display a matching verified UserInfo email or retain a label-free sign-in.
+        Display an eligible UserInfo email or retain a label-free sign-in.
         """
         email = 'profile@example.com'
         for subject, verified, status, visible in (
             ('test-user', True, 200, True),
+            ('test-user', None, 200, True),
             ('other-user', True, 200, False),
             ('test-user', False, 200, False),
             ('test-user', True, 503, False),
         ):
             with self.subTest(subject=subject, verified=verified, status=status):
-                self.userinfo = {'sub': subject, 'email': email, 'email_verified': verified}
+                self.userinfo = {'sub': subject, 'email': email}
+                if verified is not None:
+                    self.userinfo['email_verified'] = verified
                 self.userinfo_status = status
                 query = self._begin()
                 del self.claims['name']
@@ -209,7 +212,7 @@ class TestOidcSignIn(unittest.TestCase):
                 self.assertNotIn('test-user', layout)
                 self.assertNotIn('other-user', layout)
                 self.assertEqual(email in layout, visible)
-        self.assertEqual(self.userinfo_requests, 4)
+        self.assertEqual(self.userinfo_requests, 5)
 
     def test_state_is_bound_to_the_browser_and_checked_before_exchange(self) -> None:
         """
