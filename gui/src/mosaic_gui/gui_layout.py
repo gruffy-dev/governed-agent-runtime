@@ -26,21 +26,14 @@ class GuiLayout:
         if logout_token is None:
             controls = [
                 html.H2('Sign in to your workspace'),
-                dbc.Button(
-                    'Sign in with Single Sign-On', href='/auth/login',
-                    color='primary', className='w-100 sign-in-button', external_link=True,
-                ),
+                self._single_sign_on_button(),
             ]
         else:
             controls = [
                 html.H2('Signed in'),
                 *([html.P(label, className='text-muted')] if label else []),
-                html.Form(
-                    [
-                        dcc.Input(type='hidden', name='logout_token', value=logout_token),
-                        dbc.Button('Sign out', color='primary', type='submit', className='w-100'),
-                    ],
-                    action='/auth/logout', method='post',
+                self._sign_out_form(
+                    logout_token, dbc.Button('Sign out', color='primary', type='submit', className='w-100'),
                 ),
             ]
         return html.Div([
@@ -48,9 +41,39 @@ class GuiLayout:
             html.Main(self._sign_in_screen(controls), className='page-main'),
         ])
 
-    def _header(self) -> html.Header:
+    @staticmethod
+    def _single_sign_on_button() -> dbc.Button:
+        """
+        Open the Dash sign-in endpoint in the browser.
+
+        :return Single Sign-On link styled as the primary action.
+        """
+        return dbc.Button(
+            'Sign in with Single Sign-On', href='/auth/login',
+            color='primary', className='w-100 sign-in-button', external_link=True,
+        )
+
+    @staticmethod
+    def _sign_out_form(logout_token: str, button: dbc.Button) -> html.Form:
+        """
+        Submit a protected Dash logout without browser scripting.
+
+        :param logout_token Session-specific token for the sign-out form.
+        :param button Sign-out button displayed in the form.
+
+        :return Native form posting to the frontend.
+        """
+        return html.Form(
+            [dcc.Input(type='hidden', name='logout_token', value=logout_token), button],
+            action='/auth/logout', method='post',
+        )
+
+    def _header(self, label: str | None = None, logout_token: str | None = None) -> html.Header:
         """
         Build the shared workspace branding and account header.
+
+        :param label Optional display label from the Dash session.
+        :param logout_token Session-specific token for the sign-out form.
 
         :return Branded header with account controls.
         """
@@ -70,6 +93,23 @@ class GuiLayout:
                 )
             ]
         )
+        account_controls = []
+        if self._configuration.auth_mode == 'pilot':
+            account_controls = [
+                html.Div(id='user-label', className='user-label'),
+                dbc.Button(
+                    'Sign out', id='sign-out', color='link',
+                    className='sign-out-button', style={'display': 'none'},
+                ),
+            ]
+        elif logout_token is not None:
+            account_controls = [
+                html.Div(label, id='user-label', className='user-label'),
+                self._sign_out_form(
+                    logout_token,
+                    dbc.Button('Sign out', color='link', type='submit', className='sign-out-button'),
+                ),
+            ]
         return html.Header(
             [
                 html.Div(
@@ -102,14 +142,7 @@ class GuiLayout:
                         dbc.Badge(
                             'PILOT', color='light', className='pilot-badge'
                         ),
-                        html.Div(id='user-label', className='user-label'),
-                        dbc.Button(
-                            'Sign out',
-                            id='sign-out',
-                            color='link',
-                            className='sign-out-button',
-                            style={'display': 'none'},
-                        ),
+                        *account_controls,
                     ],
                     className='header-actions',
                 ),
@@ -197,15 +230,26 @@ class GuiLayout:
             className='login-screen',
         )
 
-    def create_layout(self) -> html.Div:
+    def create_layout(self, label: str | None = None, logout_token: str | None = None) -> html.Div:
         """
         Create sign-in and workspace controls; browser-only code owns interaction state.
 
-        :return: Accessible Bootstrap-based MOSAIC page without stored credentials.
+        :param label Optional account label from the Dash session.
+        :param logout_token Session-specific token for the sign-out form.
+
+        :return Accessible Bootstrap-based MOSAIC page.
         """
+        oidc = self._configuration.apigee_base_url is not None
+        sign_in_controls = None
+        if oidc:
+            sign_in_controls = [
+                html.H2('Sign in to your workspace'),
+                self._single_sign_on_button(),
+                dbc.Alert(id='sign-in-error', color='danger', is_open=False, className='mt-3'),
+            ]
         return html.Div(
             [
-                self._header(),
+                self._header(label, logout_token),
                 html.Nav(
                     [
                         html.Button('Chat', id='show-chat', type='button'),
@@ -218,7 +262,7 @@ class GuiLayout:
                 ),
                 html.Main(
                     [
-                        self._sign_in_screen(),
+                        self._sign_in_screen(sign_in_controls),
                         html.Div(
                             [
                                 html.Aside(
@@ -522,7 +566,8 @@ class GuiLayout:
             ],
             id='mosaic-root',
             **{
-                'data-backend-url': self._configuration.backend_url,
+                'data-backend-url': '' if oidc else self._configuration.backend_url,
+                'data-auth-mode': 'oidc' if oidc else 'pilot',
                 'data-signed-in': 'false',
                 'data-workspace-view': 'chat',
             },

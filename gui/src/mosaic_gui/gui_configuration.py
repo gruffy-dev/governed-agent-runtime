@@ -27,6 +27,10 @@ class GuiConfiguration(BaseModel):
     oidc_redirect_uri: str | None = Field(
         default_factory=lambda: os.getenv('MOSAIC_GUI_OIDC_REDIRECT_URI') or None,
     )
+    apigee_base_url: AnyHttpUrl | None = Field(
+        default_factory=lambda: os.getenv('MOSAIC_GUI_APIGEE_BASE_URL') or None,
+        description='HTTPS Agent proxy base URL, including its configured base path.',
+    )
 
     backend_url: str = Field(
         default_factory=lambda: os.getenv(
@@ -108,6 +112,14 @@ class GuiConfiguration(BaseModel):
                     )
             if redirect_url.path != '/auth/callback':
                 raise ValueError('The OIDC redirect URI must end in /auth/callback.')
+        if self.apigee_base_url is not None:
+            url = self.apigee_base_url
+            if (
+                self.auth_mode != 'oidc' or url.scheme != 'https'
+                or url.username is not None or url.password is not None
+                or url.query is not None or url.fragment is not None
+            ):
+                raise ValueError('The Apigee base URL requires OIDC and HTTPS without credentials, queries or fragments.')
         if self.scheme == 'http':
             if self.tls_cert_file is not None or self.tls_key_file is not None:
                 raise ValueError('TLS files require MOSAIC_GUI_SCHEME=https.')

@@ -5,6 +5,7 @@ from sys import platform
 from dash import Dash, html
 from flask import Response, has_request_context, send_file
 
+from .apigee_proxy import ApigeeProxy
 from .catalogue_view import register_catalogue
 from .chat_composer import register_chat_composer
 from .conversation_sidebar import (
@@ -37,9 +38,20 @@ class GuiApplication:
             update_title=None,
         )
         layout = GuiLayout(configuration)
+        if configuration.auth_mode == 'pilot' or configuration.apigee_base_url is not None:
+            register_catalogue(application)
+            register_skill_callbacks(application)
+            register_skill_editor(application)
+            register_conversation_sidebar(application)
+            register_sidebar_visibility(application)
+            register_chat_composer(application)
+            TranscriptRenderer.register(application)
         if configuration.auth_mode == 'oidc':
-            sign_in = OidcSignIn(configuration, getenv('SSL_CERT_FILE'))
+            ca_bundle = getenv('SSL_CERT_FILE')
+            sign_in = OidcSignIn(configuration, ca_bundle)
             sign_in.register(application.server)
+            if configuration.apigee_base_url is not None:
+                ApigeeProxy(configuration, sign_in, ca_bundle).register(application.server)
 
             def corporate_layout() -> html.Div:
                 """
@@ -48,21 +60,15 @@ class GuiApplication:
                 :return Sign-in screen or confirmation for a verified Dash session.
                 """
                 session = sign_in.current_session() if has_request_context() else None
-                return layout.create_corporate_layout(
-                    session.label if session else None,
-                    session.logout_token if session else None,
-                )
+                label = session.label if session else None
+                logout_token = session.logout_token if session else None
+                if configuration.apigee_base_url is not None:
+                    return layout.create_layout(label, logout_token)
+                return layout.create_corporate_layout(label, logout_token)
 
             application.layout = corporate_layout
         else:
             application.layout = layout.create_layout()
-            register_catalogue(application)
-            register_skill_callbacks(application)
-            register_skill_editor(application)
-            register_conversation_sidebar(application)
-            register_sidebar_visibility(application)
-            register_chat_composer(application)
-            TranscriptRenderer.register(application)
         application.index_string = """<!DOCTYPE html>
 <html><head>{%metas%}<title>{%title%}</title>
 <link rel="icon" type="image/svg+xml" href="/assets/tangram.svg">{%css%}</head>

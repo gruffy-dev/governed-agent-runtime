@@ -33,6 +33,24 @@ class TestApiClient {
                 assert.equal(captured.options.headers?.Authorization, undefined);
             } finally {globalThis.fetch = original;}
         });
+        test("same-origin requests send a Dash cookie and preserve the origin check for writes", async () => {
+            const original = globalThis.fetch;
+            let captured;
+            globalThis.fetch = async (url, options) => {
+                captured = {url, options};
+                return Response.json({error_code: "gateway_access_rejected"}, {status: 401});
+            };
+            try {
+                await assert.rejects(
+                    new ApiClient("").request("/api/v1/conversations", {method: "POST", body: {}}),
+                    error => error.status === 401 && error.message.includes("MOSAIC API access"),
+                );
+                assert.equal(captured.url, "/api/v1/conversations");
+                assert.equal(captured.options.referrerPolicy, "same-origin");
+                assert.equal(captured.options.credentials, "include");
+                assert.equal(captured.options.headers.Authorization, undefined);
+            } finally {globalThis.fetch = original;}
+        });
         test("authentication failures contain guidance, not private response detail", async () => {
             const original = globalThis.fetch;
             globalThis.fetch = async () => new Response(JSON.stringify({detail: "private synthetic diagnostic", error_code: "unauthorized"}), {status: 401, headers: {"X-Correlation-ID": "synthetic-correlation"}});

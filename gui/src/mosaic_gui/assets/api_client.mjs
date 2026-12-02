@@ -21,6 +21,7 @@ export class ApiClient {
         let response;
         try { response = await fetch(this.#origin + path, {
             method, credentials: "include", cache: "no-store", redirect: "error",
+            ...(this.#origin === "" ? {referrerPolicy: "same-origin"} : {}),
             headers: {
                 ...(body === undefined ? {} : {"Content-Type": "application/json"}),
                 ...(submissionKey ? {"Idempotency-Key": submissionKey} : {}),
@@ -65,7 +66,8 @@ export class ApiClient {
          */
         let body = {};
         try { body = await response.json(); } catch { /* Non-JSON failures use generic guidance. */ }
-        const message = response.status === 401 ? "Your access has expired. Please sign in again."
+        const message = body.error_code === "gateway_access_rejected" ? "MOSAIC API access was rejected. Contact your administrator."
+            : response.status === 401 ? "Your access has expired. Please sign in again."
             : response.status === 403 ? "This browser is not authorised. Check the configured GUI origin."
             : response.status === 404 ? "This conversation is unavailable. Start a new conversation."
             : response.status === 409 ? "This conversation cannot continue. Start a new conversation; saved history remains available."

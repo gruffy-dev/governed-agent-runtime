@@ -228,6 +228,9 @@ class OidcSignIn:
         claims.validate(leeway=30)
         subject = claims['sub']
         expires_at = min(float(claims['exp']), time() + self._session_lifetime)
+        access_expiry = tokens.get('expires_at')
+        if self._configuration.apigee_base_url is not None and isinstance(access_expiry, (int, float)):
+            expires_at = min(expires_at, access_expiry)
         if not isinstance(subject, str) or not subject or expires_at <= time():
             raise ValueError('The identity is missing or expired.')
         label = self._display_email(claims)

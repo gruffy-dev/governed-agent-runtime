@@ -3,7 +3,7 @@ import json
 import unittest
 from hashlib import sha256
 from time import time
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 import requests
@@ -30,11 +30,12 @@ class TestOidcSignIn(unittest.TestCase):
         """
         Run the GUI against synthetic HTTPS responses with no live credentials.
         """
-        self.application = GuiApplication.create_application(GuiConfiguration(
+        self.configuration = GuiConfiguration(
             auth_mode='oidc', oidc_discovery_url=self.discovery,
             oidc_client_id='test-client', oidc_client_secret='test-client-secret',
             oidc_redirect_uri=f'{self.origin}/auth/callback',
-        ))
+        )
+        self.application = GuiApplication.create_application(self.configuration)
         self.browser = self.application.server.test_client()
         self.claims = {}
         self.userinfo = None
@@ -42,6 +43,8 @@ class TestOidcSignIn(unittest.TestCase):
         self.userinfo_requests = 0
         self.signing_key = self.key
         self.exchanges = []
+        self.gateway_requests = []
+        self.gateway_response = None
         outbound = patch.object(requests.Session, 'send', side_effect=self._send)
         outbound.start()
         self.addCleanup(outbound.stop)
@@ -56,6 +59,9 @@ class TestOidcSignIn(unittest.TestCase):
         :return Synthetic identity provider response.
         """
         self.assertTrue(options['verify'])
+        if prepared.url.startswith('https://gateway.example.com/'):
+            self.gateway_requests.append((prepared, options))
+            return self.gateway_response
         status_code = 200
         if prepared.url == self.discovery:
             data = {
@@ -90,6 +96,36 @@ class TestOidcSignIn(unittest.TestCase):
         response = requests.Response()
         response.status_code = status_code
         response.url = prepared.url
+        response._content = json.dumps(data).encode()
+        response._content_consumed = True
+        return response
+
+    def _enable_gateway(self) -> None:
+        """
+        Enable the Agent proxy with a synthetic gateway base path.
+        """
+        configuration = GuiConfiguration(
+            auth_mode='oidc', oidc_discovery_url=self.discovery,
+            oidc_client_id=self.configuration.oidc_client_id,
+            oidc_client_secret=self.configuration.oidc_client_secret,
+            oidc_redirect_uri=self.configuration.oidc_redirect_uri,
+            apigee_base_url='https://gateway.example.com/mosaic',
+        )
+        self.application = GuiApplication.create_application(configuration)
+        self.browser = self.application.server.test_client()
+
+    def _gateway_json(self, status_code: int, data: dict) -> requests.Response:
+        """
+        Build an upstream JSON response for the simulated gateway.
+
+        :param status_code HTTP status returned by the gateway.
+        :param data JSON payload returned by the gateway.
+
+        :return Mockable Requests response.
+        """
+        response = requests.Response()
+        response.status_code = status_code
+        response.headers['Content-Type'] = 'application/json'
         response._content = json.dumps(data).encode()
         response._content_consumed = True
         return response
@@ -248,3 +284,97 @@ class TestOidcSignIn(unittest.TestCase):
                 self.assertIsNone(
                     self.browser.get_cookie('__Host-mosaic-oidc-session', domain='localhost')
                 )
+
+    def test_gateway_forwards_session_tokens_and_only_workspace_operations(self) -> None:
+        """
+        Require a local session, same-origin writes and an allowed method and route.
+        """
+        self._enable_gateway()
+        workspace = '/api/v1/workspace'
+        self.assertEqual(self.browser.get(workspace, base_url=self.origin).status_code, 401)
+        self.assertEqual(self.gateway_requests, [])
+        query = self._begin()
+        self.assertEqual(self._finish(query['state'][0]).status_code, 303)
+        layout_reply = self.browser.get('/_dash-layout', base_url=self.origin)
+        layout = layout_reply.get_json()
+        self.assertEqual(layout['props']['data-backend-url'], '')
+        self.assertIn('Test User', str(layout))
+        self.assertNotIn('gateway.example.com', str(layout))
+        self.assertNotIn('test-access-token', str(layout))
+        self.assertNotIn('gateway.example.com', layout_reply.headers['Content-Security-Policy'])
+        self.assertEqual(self.browser.get('/api/v1/admin/users', base_url=self.origin).status_code, 404)
+        for origin in (None, 'https://other.example.com'):
+            headers = {'Origin': origin} if origin else {}
+            denied = self.browser.post(
+                '/api/v1/conversations', base_url=self.origin, headers=headers, json={},
+            )
+            self.assertEqual(denied.status_code, 403)
+        self.assertEqual(self.gateway_requests, [])
+
+        self.gateway_response = self._gateway_json(202, {'status': 'queued'})
+        self.gateway_response.headers.update({
+            'X-Correlation-ID': '12345678-1234-1234-1234-123456789abc',
+            'Set-Cookie': 'synthetic-upstream-cookie=invalid',
+        })
+        conversation_id = '12345678-1234-1234-1234-123456789abc'
+        reply = self.browser.post(
+            f'/api/v1/conversations/{conversation_id}/jobs', base_url=self.origin,
+            headers={
+                'Origin': self.origin, 'Authorization': 'Bearer browser-supplied',
+                'X-User-Token': 'browser-supplied', 'Idempotency-Key': conversation_id,
+            },
+            json={'text': 'Hello'},
+        )
+        self.assertEqual(reply.status_code, 202)
+        self.assertEqual(reply.get_json(), {'status': 'queued'})
+        self.assertEqual(reply.headers['X-Correlation-ID'], conversation_id)
+        self.assertNotIn('Set-Cookie', reply.headers)
+        outbound, options = self.gateway_requests[-1]
+        self.assertEqual(
+            outbound.url, f'https://gateway.example.com/mosaic/api/v1/conversations/{conversation_id}/jobs',
+        )
+        self.assertEqual(outbound.headers['Authorization'], 'Bearer test-access-token')
+        self.assertEqual(
+            jwt.decode(outbound.headers['X-User-Token'], self.key).claims['sub'], 'test-user',
+        )
+        self.assertNotIn('Cookie', outbound.headers)
+        self.assertNotIn('Origin', outbound.headers)
+        self.assertEqual(outbound.headers['Idempotency-Key'], conversation_id)
+        self.assertEqual(json.loads(outbound.body), {'text': 'Hello'})
+        self.assertFalse(options['allow_redirects'])
+
+        self.gateway_response = self._gateway_json(401, {'detail': 'private test diagnostic'})
+        refused = self.browser.get(workspace, base_url=self.origin)
+        self.assertEqual(refused.status_code, 401)
+        self.assertEqual(refused.get_json(), {'error_code': 'gateway_access_rejected'})
+
+    def test_gateway_stream_reads_incrementally_and_closes_on_disconnect(self) -> None:
+        """
+        Relay available bytes and release the upstream response when the browser detaches.
+        """
+        self._enable_gateway()
+        query = self._begin()
+        self.assertEqual(self._finish(query['state'][0]).status_code, 303)
+        response = requests.Response()
+        response.status_code = 200
+        response.headers['Content-Type'] = 'text/event-stream'
+        response.raw = Mock()
+        response.raw.read1.side_effect = [b'id: 4\ndata: {}\n\n', b'id: 5\ndata: {}\n\n', b'']
+        self.gateway_response = response
+        job_id = '12345678-1234-1234-1234-123456789abc'
+        browser_stream = self.browser.get(
+            f'/api/v1/conversations/jobs/{job_id}/events?after=3',
+            base_url=self.origin, buffered=False,
+        )
+        self.addCleanup(browser_stream.close)
+        self.assertEqual(browser_stream.status_code, 200)
+        self.assertEqual(browser_stream.headers['X-Accel-Buffering'], 'no')
+        self.assertEqual(next(iter(browser_stream.response)), b'id: 4\ndata: {}\n\n')
+        response.raw.read1.assert_called_once()
+        outbound, options = self.gateway_requests[-1]
+        self.assertEqual(
+            outbound.url, f'https://gateway.example.com/mosaic/api/v1/conversations/jobs/{job_id}/events?after=3',
+        )
+        self.assertTrue(options['stream'])
+        browser_stream.close()
+        response.raw.close.assert_called()

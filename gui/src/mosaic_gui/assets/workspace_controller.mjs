@@ -4,6 +4,7 @@ import {InvocationActivity} from "./invocation_activity.mjs";
 
 export class WorkspaceController {
     #client;
+    #pilot;
     #epoch = 0;
     #signedIn = false;
     #busy = false;
@@ -32,10 +33,15 @@ export class WorkspaceController {
          * :param root: Mounted Dash root containing only public backend configuration.
          */
         this.#client = new ApiClient(root.dataset.backendUrl);
-        const input = document.createElement("input");
-        Object.assign(input, {id: "pilot-token", type: "password", className: "form-control", autocomplete: "off", spellcheck: false});
-        input.setAttribute("aria-describedby", "sign-in-error");
-        document.getElementById("token-input-slot").append(input);
+        this.#pilot = root.dataset.authMode !== "oidc";
+        if (this.#pilot) {
+            const input = document.createElement("input");
+            Object.assign(input, {id: "pilot-token", type: "password", className: "form-control", autocomplete: "off", spellcheck: false});
+            input.setAttribute("aria-describedby", "sign-in-error");
+            document.getElementById("token-input-slot").append(input);
+            document.getElementById("sign-in-form").addEventListener("submit", event => {event.preventDefault(); this.#signIn();});
+            document.getElementById("sign-out").addEventListener("click", () => this.#signOut());
+        }
         window.mosaicConversationAction = id => {
             if (id === undefined) this.#newConversation();
             else if (this.#conversations.some(conversation => conversation.id === id)) this.#loadConversation(id);
@@ -53,8 +59,6 @@ export class WorkspaceController {
             this.#scrollMessages();
         };
         document.addEventListener("keydown", event => this.#key(event));
-        document.getElementById("sign-in-form").addEventListener("submit", event => {event.preventDefault(); this.#signIn();});
-        document.getElementById("sign-out").addEventListener("click", () => this.#signOut());
         for (const side of ["history", "skills"]) this.#resize(side);
         this.#bootstrap();
     }
@@ -64,7 +68,8 @@ export class WorkspaceController {
          */
         const mount = () => {
             const root = document.getElementById("mosaic-root");
-            if (!root || !window.dash_clientside?.set_props || !document.getElementById("token-input-slot")) return false;
+            const signInControl = root?.dataset.authMode === "oidc" ? "sign-in-error" : "token-input-slot";
+            if (!root || !window.dash_clientside?.set_props || !document.getElementById(signInControl)) return false;
             if (!root.dataset.mounted) {root.dataset.mounted = "true"; new WorkspaceController(root);}
             return true;
         };
@@ -105,6 +110,7 @@ export class WorkspaceController {
         } catch (error) {
             if (epoch === this.#epoch) {
                 if (this.#signedIn) this.#failure(error);
+                else if (!this.#pilot && error.code === "gateway_access_rejected") this.#loginError(this.#errorMessage(error));
                 else if (error.status !== 401) this.#loginError(this.#errorMessage({message: "The backend is unavailable. Check the connection and try again.", correlationId: error.correlationId}));
             }
         } finally {
@@ -148,8 +154,10 @@ export class WorkspaceController {
          */
         this.#workspace = workspace;
         this.#signedIn = true;
-        this.#props("user-label", {children: workspace.user_id});
-        this.#props("sign-out", {style: {display: "inline-block"}});
+        if (this.#pilot) {
+            this.#props("user-label", {children: workspace.user_id});
+            this.#props("sign-out", {style: {display: "inline-block"}});
+        }
         this.#props("mosaic-root", {"data-signed-in": "true", "data-workspace-view": "chat"});
         this.#renderSkills();
         this.#select(null);
@@ -189,11 +197,14 @@ export class WorkspaceController {
         this.#streamController = this.#operation = null;
         this.#jobId = this.#pendingSubmission = null;
         this.#stopping = false;
-        document.getElementById("pilot-token").value = "";
+        if (this.#pilot) {
+            document.getElementById("pilot-token").value = "";
+            this.#props("user-label", {children: ""});
+            this.#props("sign-out", {style: {display: "none"}});
+        }
         this.#props("message-input", {value: ""});
-        for (const id of ["user-label", "message-transcript"]) this.#props(id, {children: ""});
+        this.#props("message-transcript", {children: ""});
         this.#props("workspace-alert", {is_open: false});
-        this.#props("sign-out", {style: {display: "none"}});
     }
     async #newConversation() {
         /**
@@ -615,7 +626,7 @@ export class WorkspaceController {
          */
         const streaming = Boolean(this.#streamController);
         const blocked = this.#busy || streaming || this.#isSavingSkills();
-        this.#props("sign-in", {disabled: this.#busy});
+        if (this.#pilot) this.#props("sign-in", {disabled: this.#busy});
         this.#props("skill-workspace-busy", {data: this.#busy});
         this.#props("new-conversation", {disabled: blocked || !this.#signedIn});
         this.#props("send-message", {disabled: blocked || !this.#signedIn || this.#conversation?.can_continue === false});

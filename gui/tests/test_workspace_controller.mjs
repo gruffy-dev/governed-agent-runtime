@@ -25,10 +25,10 @@ class TestWorkspaceController {
         globalThis.clearInterval = id => timers.delete(id);
         globalThis.fetch = async (url, options) => {
             requests.push({url, options});
-            const path = new URL(url).pathname;
-            const failure = () => Response.json({detail: "private synthetic diagnostic"}, {status: state.failureStatus, headers: state.correlationId ? {"X-Correlation-ID": state.correlationId} : {}});
+            const path = new URL(url, "https://gui.example.com").pathname;
+            const failure = () => Response.json({detail: "private synthetic diagnostic", error_code: state.failureCode}, {status: state.failureStatus, headers: state.correlationId ? {"X-Correlation-ID": state.correlationId} : {}});
             if (path === "/api/v1/auth/token") return state.failSignIn ? failure() : new Response(null, {status: 204});
-            if (path === "/api/v1/workspace") return Response.json({user_id: "synthetic-user", skills: state.skills, withdrawn_skill_ids: state.withdrawn, version: state.version});
+            if (path === "/api/v1/workspace") return state.failWorkspace ? failure() : Response.json({user_id: "synthetic-user", skills: state.skills, withdrawn_skill_ids: state.withdrawn, version: state.version});
             if (path === "/api/v1/skills/catalogue") {
                 const params = new URL(url).searchParams;
                 const query = params.get("q");
@@ -108,7 +108,8 @@ class TestWorkspaceController {
             if (path === "/api/v1/conversations/synthetic-chat") return Response.json(detail);
             throw new Error("Unexpected synthetic request: " + path);
         };
-        new WorkspaceController({dataset: {backendUrl: "https://api.example.com"}});
+        const dataset = state.oidc ? {backendUrl: "", authMode: "oidc"} : {backendUrl: "https://api.example.com"};
+        new WorkspaceController({dataset});
         return {element, requests, state, timers,
             tick: milliseconds => {state.now += milliseconds; for (const callback of timers.values()) callback();},
             click: id => {
@@ -138,6 +139,28 @@ class TestWorkspaceController {
         for (let index = 0; index < 12; ++index) await new Promise(resolve => setImmediate(resolve));
     }
     static run() {
+        test("Single Sign-On opens the workspace through Dash and retains the server-rendered account label", async () => {
+            const fixture = this.setup({oidc: true});
+            try {
+                await this.settle();
+                assert.equal(fixture.requests[0].url, "/api/v1/workspace");
+                assert.equal(fixture.requests[1].url, "/api/v1/conversations");
+                assert.equal(fixture.element("mosaic-root")["data-signed-in"], "true");
+                assert.equal(fixture.element("user-label").children, undefined);
+                assert.equal(fixture.element("sign-out").style, undefined);
+            } finally {fixture.restore();}
+        });
+        test("Single Sign-On explains an upstream rejection without showing upstream diagnostics", async () => {
+            const fixture = this.setup({
+                oidc: true, failWorkspace: true, failureStatus: 401, failureCode: "gateway_access_rejected",
+            });
+            try {
+                await this.settle();
+                assert.equal(fixture.element("sign-in-error").is_open, true);
+                assert.match(fixture.element("sign-in-error").children, /MOSAIC API access was rejected/);
+                assert.equal(fixture.requests.length, 1);
+            } finally {fixture.restore();}
+        });
         test("completed Mermaid responses render through Dash and stale results cannot restore old chat", async () => {
             const source = "```mermaid\nflowchart LR\nA --> B\n```";
             const fixture = this.setup({

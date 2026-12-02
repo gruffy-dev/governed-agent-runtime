@@ -35,6 +35,6 @@ class GuiServer(BaseApplication):
         """
         Supply the existing GUI application to each worker.
 
-        :return: Flask WSGI application without an API proxy.
+        :return Flask WSGI application serving the GUI.
         """
         return self.application

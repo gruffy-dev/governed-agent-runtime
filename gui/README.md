@@ -84,10 +84,26 @@ Click **Sign out**, then refresh again to verify the sign-in screen
 returns. Sign-out ends the Dash session. The identity provider's single
 sign-on session may still be active.
 
-This mode currently covers sign-in only. Sessions and tokens are held in memory
-within one GUI worker, expire after at most 15 minutes and are cleared by a
-restart. Keep the GUI on one instance for this test. The backend is only needed
-in pilot mode. Keep the client secret and registration exports out of Git.
+With no gateway URL configured, this mode displays the sign-in confirmation.
+Sessions and tokens are held in memory within one GUI worker, expire after at
+most 15 minutes and are cleared by a restart. Keep the GUI on one instance for
+this test. Keep the client secret and registration exports out of Git.
+
+### API access through Apigee
+
+Set `MOSAIC_GUI_APIGEE_BASE_URL` to the HTTPS Agent proxy base URL, including
+its configured base path, for example `https://gateway.example.com/mosaic`.
+Dash appends the public `/api/v1/...` path. With Single Sign-On enabled, the
+browser calls Dash on its own origin. Dash forwards the session's access token
+as the bearer credential and its ID token in `X-User-Token`. The same
+`SSL_CERT_FILE` bundle can verify both the identity provider and the gateway.
+
+The browser can use Chat, Skills and Catalogue once the Agent proxy accepts the
+access token and MOSAIC accepts the forwarded identity. Chat events are passed
+through as they arrive. An idle upstream stream times out after 60 seconds, and
+the chat client can reconnect with its saved event cursor. When the token pair
+expires, start Single Sign-On again to obtain a fresh pair. The identity
+provider may reuse the existing sign-in session.
 
 ## HTTPS listener
 
@@ -109,10 +125,9 @@ export MOSAIC_GUI_BACKEND_URL=https://api.example.com
 mosaic-gui
 ```
 
-Replace the example API origin with the configured Apigee HTTPS origin. The
-browser contacts that origin directly and validates its certificate using its
-normal trust settings. The GUI server does not call Apigee or disable certificate
-verification. No orchestrator code changes are needed.
+In pilot mode, replace the example API origin with the HTTPS origin the browser
+calls directly. For Single Sign-On via Apigee, instead use the gateway setting
+above. The browser verifies the Dash certificate, and Dash verifies Apigee's.
 
 The certificate must cover the GUI hostname in its Subject Alternative Names.
 Supply the server certificate and intermediate chain in PEM format. Both TLS
