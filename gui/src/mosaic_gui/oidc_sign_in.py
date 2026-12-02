@@ -28,7 +28,7 @@ class PendingSignIn:
 
 @dataclass(frozen=True)
 class SignedInSession:
-    label: str
+    label: str | None = field(repr=False)
     logout_token: str = field(repr=False)
     tokens: dict = field(repr=False)
     deadline: float
@@ -230,11 +230,58 @@ class OidcSignIn:
         expires_at = min(float(claims['exp']), time() + self._session_lifetime)
         if not isinstance(subject, str) or not subject or expires_at <= time():
             raise ValueError('The identity is missing or expired.')
-        name = claims.get('name')
+        label = self._verified_email(claims)
+        if label is None:
+            label = self._fetch_verified_email(
+                metadata.get('userinfo_endpoint'), subject, tokens['access_token']
+            )
+        if label is None:
+            name = claims.get('name') or claims.get('preferred_username')
+            label = name if isinstance(name, str) and name.strip() else None
         return SignedInSession(
-            label=name if isinstance(name, str) and name else subject,
-            logout_token=token_urlsafe(32), tokens=dict(tokens), deadline=expires_at,
+            label=label, logout_token=token_urlsafe(32), tokens=dict(tokens), deadline=expires_at,
         )
+
+    def _fetch_verified_email(
+        self, endpoint: str | None, subject: str, access_token: str
+    ) -> str | None:
+        """
+        Read the email from UserInfo for the same account as the verified ID token.
+
+        :param endpoint Optional UserInfo URL from the provider discovery document.
+        :param subject Subject verified in the ID token.
+        :param access_token Access token issued during the same sign-in.
+
+        :return Verified email when available.
+        """
+        if not endpoint:
+            return None
+        try:
+            self._validate_provider_url(endpoint)
+            profile = self._read_provider_json(
+                endpoint, headers={'Authorization': f'Bearer {access_token}'},
+            )
+        except (requests.RequestException, ValueError, TypeError) as error:
+            current_app.logger.warning('Single Sign-On UserInfo failed (%s).', type(error).__name__)
+            return None
+        if profile.get('sub') != subject:
+            current_app.logger.warning('Single Sign-On UserInfo subject did not match the ID token.')
+            return None
+        return self._verified_email(profile)
+
+    @staticmethod
+    def _verified_email(claims: dict) -> str | None:
+        """
+        Select a verified email address for display.
+
+        :param claims Claims from the verified ID token or matching UserInfo response.
+
+        :return Verified email address, if supplied.
+        """
+        email = claims.get('email')
+        if claims.get('email_verified') is True and isinstance(email, str) and email.strip():
+            return email.strip()
+        return None
 
     def _oauth_client(self) -> OAuth2Session:
         """
@@ -245,7 +292,7 @@ class OidcSignIn:
         return OAuth2Session(
             self._configuration.oidc_client_id,
             self._configuration.oidc_client_secret.get_secret_value(),
-            token_endpoint_auth_method='client_secret_post', scope='openid',
+            token_endpoint_auth_method='client_secret_post', scope='openid email',
             code_challenge_method='S256', redirect_uri=self._configuration.oidc_redirect_uri,
         )
 
@@ -259,27 +306,41 @@ class OidcSignIn:
         """
         metadata = self._read_provider_json(str(self._configuration.oidc_discovery_url))
         for key in ('issuer', 'authorization_endpoint', 'token_endpoint', 'jwks_uri'):
-            url = AnyHttpUrl(metadata[key])
-            if (
-                url.scheme != 'https'
-                or url.username is not None
-                or url.password is not None
-                or url.fragment is not None
-            ):
-                raise ValueError('Invalid provider endpoint.')
+            self._validate_provider_url(metadata[key])
         return metadata
 
-    def _read_provider_json(self, url: str) -> dict:
+    @staticmethod
+    def _validate_provider_url(value: str) -> None:
         """
-        Read provider configuration or keys with certificate validation.
+        Require a provider endpoint suitable for HTTPS requests.
+
+        :param value Endpoint from the configured discovery document.
+
+        :raise ValueError If the URL is invalid or includes credentials or a fragment.
+        """
+        url = AnyHttpUrl(value)
+        if (
+            url.scheme != 'https'
+            or url.username is not None
+            or url.password is not None
+            or url.fragment is not None
+        ):
+            raise ValueError('Invalid provider endpoint.')
+
+    def _read_provider_json(self, url: str, *, headers: dict[str, str] | None = None) -> dict:
+        """
+        Read a provider JSON document with certificate validation.
 
         :param url Trusted HTTPS URL for the provider document.
+        :param headers Optional headers for an authenticated provider request.
 
         :return Parsed JSON object.
 
         :raise ValueError If the provider does not return a JSON object.
         """
-        with requests.get(url, timeout=10, verify=self._verify, allow_redirects=False) as response:
+        with requests.get(
+            url, headers=headers, timeout=10, verify=self._verify, allow_redirects=False,
+        ) as response:
             response.raise_for_status()
             if response.status_code != 200:
                 raise ValueError('Unexpected provider response.')

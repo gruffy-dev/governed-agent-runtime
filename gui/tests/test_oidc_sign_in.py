@@ -37,6 +37,9 @@ class TestOidcSignIn(unittest.TestCase):
         ))
         self.browser = self.application.server.test_client()
         self.claims = {}
+        self.userinfo = None
+        self.userinfo_status = 200
+        self.userinfo_requests = 0
         self.signing_key = self.key
         self.exchanges = []
         outbound = patch.object(requests.Session, 'send', side_effect=self._send)
@@ -53,6 +56,7 @@ class TestOidcSignIn(unittest.TestCase):
         :return Synthetic identity provider response.
         """
         self.assertTrue(options['verify'])
+        status_code = 200
         if prepared.url == self.discovery:
             data = {
                 'issuer': self.issuer,
@@ -61,8 +65,15 @@ class TestOidcSignIn(unittest.TestCase):
                 'jwks_uri': f'{self.issuer}/keys',
                 'id_token_signing_alg_values_supported': ['RS256'],
             }
+            if self.userinfo is not None:
+                data['userinfo_endpoint'] = f'{self.issuer}/userinfo'
         elif prepared.url == f'{self.issuer}/keys':
             data = {'keys': [self.key.as_dict(private=False)]}
+        elif prepared.url == f'{self.issuer}/userinfo':
+            self.assertEqual(prepared.headers['Authorization'], 'Bearer test-access-token')
+            self.userinfo_requests += 1
+            data = self.userinfo
+            status_code = self.userinfo_status
         else:
             self.assertEqual(prepared.url, f'{self.issuer}/token')
             self.assertEqual(prepared.method, 'POST')
@@ -77,8 +88,10 @@ class TestOidcSignIn(unittest.TestCase):
                 ),
             }
         response = requests.Response()
-        response.status_code = 200
+        response.status_code = status_code
+        response.url = prepared.url
         response._content = json.dumps(data).encode()
+        response._content_consumed = True
         return response
 
     def _begin(self) -> dict:
@@ -131,7 +144,7 @@ class TestOidcSignIn(unittest.TestCase):
 
         self.assertIn('Sign in with Single Sign-On', str(read_layout()))
         query = self._begin()
-        self.assertEqual(query['scope'], ['openid'])
+        self.assertEqual(query['scope'], ['openid email'])
         self.assertEqual(query['code_challenge_method'], ['S256'])
         self.assertEqual(query['redirect_uri'], [f'{self.origin}/auth/callback'])
         result = self._finish(query['state'][0])
@@ -161,6 +174,42 @@ class TestOidcSignIn(unittest.TestCase):
         self.assertEqual(result.status_code, 303)
         self.browser.set_cookie(session_cookie.key, session_cookie.value, domain='localhost')
         self.assertIn('Sign in with Single Sign-On', str(read_layout()))
+
+    def test_verified_id_token_email_takes_precedence_over_userinfo(self) -> None:
+        """
+        Display the verified ID token email without an extra provider request.
+        """
+        self.userinfo = {'sub': 'test-user'}
+        query = self._begin()
+        self.claims.update(email='signed-in@example.com', email_verified=True)
+        self.assertEqual(self._finish(query['state'][0]).status_code, 303)
+        layout = self.browser.get('/_dash-layout', base_url=self.origin).get_data(as_text=True)
+        self.assertIn('signed-in@example.com', layout)
+        self.assertEqual(self.userinfo_requests, 0)
+
+    def test_userinfo_email_requires_matching_subject_and_verification(self) -> None:
+        """
+        Display a matching verified UserInfo email or retain a label-free sign-in.
+        """
+        email = 'profile@example.com'
+        for subject, verified, status, visible in (
+            ('test-user', True, 200, True),
+            ('other-user', True, 200, False),
+            ('test-user', False, 200, False),
+            ('test-user', True, 503, False),
+        ):
+            with self.subTest(subject=subject, verified=verified, status=status):
+                self.userinfo = {'sub': subject, 'email': email, 'email_verified': verified}
+                self.userinfo_status = status
+                query = self._begin()
+                del self.claims['name']
+                self.assertEqual(self._finish(query['state'][0]).status_code, 303)
+                layout = self.browser.get('/_dash-layout', base_url=self.origin).get_data(as_text=True)
+                self.assertIn('Signed in', layout)
+                self.assertNotIn('test-user', layout)
+                self.assertNotIn('other-user', layout)
+                self.assertEqual(email in layout, visible)
+        self.assertEqual(self.userinfo_requests, 4)
 
     def test_state_is_bound_to_the_browser_and_checked_before_exchange(self) -> None:
         """

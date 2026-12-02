@@ -77,8 +77,10 @@ Use the same hostname when opening Dash as you used for the callback. For a
 local test, the HTTPS setup below serves Dash directly at
 `https://localhost:8050/`. An upstream TLS terminator can also provide the
 browser-facing HTTPS URL. Click **Sign in with Single Sign-On**, then
-check that the **Signed in** screen appears. Refresh to verify the session is
-retained. Click **Sign out**, then refresh again to verify the sign-in screen
+check that the **Signed in** screen appears. Dash requests `openid email` and
+shows a verified email when the provider supplies one in the ID token or
+UserInfo response. Refresh to verify the session is retained. Click **Sign
+out**, then refresh again to verify the sign-in screen
 returns. Sign-out ends the Dash session. The identity provider's single
 sign-on session may still be active.
 

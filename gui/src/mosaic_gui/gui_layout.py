@@ -18,12 +18,12 @@ class GuiLayout:
         """
         Show Single Sign-On using the existing branded shell.
 
-        :param label Verified account label when signed in.
+        :param label Optional account label when signed in.
         :param logout_token Form token for ending the current browser session.
 
         :return Single Sign-On or session confirmation screen.
         """
-        if label is None:
+        if logout_token is None:
             controls = [
                 html.H2('Sign in to your workspace'),
                 dbc.Button(
@@ -34,7 +34,7 @@ class GuiLayout:
         else:
             controls = [
                 html.H2('Signed in'),
-                html.P(label, className='text-muted'),
+                *([html.P(label, className='text-muted')] if label else []),
                 html.Form(
                     [
                         dcc.Input(type='hidden', name='logout_token', value=logout_token),
