@@ -2,8 +2,8 @@
 
 This folder is self-contained and can be copied to a separate Git repository.
 It uses Dash and Dash Bootstrap Components. In the default pilot mode, the
-browser calls the MOSAIC backend using the backend's HttpOnly cookie. Corporate
-sign-in mode lets you verify sign-in with an OpenID Connect identity provider
+browser calls the MOSAIC backend using the backend's HttpOnly cookie. Single
+Sign-On mode lets you verify sign-in with an OpenID Connect identity provider
 and the resulting Dash session.
 
 ## Local installation (Python 3.12–3.14)
@@ -57,7 +57,7 @@ MOSAIC_GUI_ORGANISATION_LOGO_WIDTH      Maximum PNG width; default 88 pixels
 MOSAIC_GUI_ORGANISATION_LOGO_HEIGHT     Maximum PNG height; default 40 pixels
 ```
 
-## Corporate sign-in
+## Single Sign-On
 
 Install the updated dependencies and reinstall the GUI as shown above. In the
 identity provider, register a confidential web client that uses the
@@ -66,7 +66,7 @@ HTTPS callback, such as `https://localhost:8050/auth/callback`.
 
 | Environment variable | Value |
 | --- | --- |
-| `MOSAIC_GUI_AUTH_MODE` | Set to `oidc` for corporate sign-in. The default `pilot` mode uses the existing access-token form. |
+| `MOSAIC_GUI_AUTH_MODE` | Set to `oidc` for Single Sign-On. The default `pilot` mode uses the existing access-token form. |
 | `MOSAIC_GUI_OIDC_DISCOVERY_URL` | The identity provider's HTTPS discovery URL ending in `/.well-known/openid-configuration`. |
 | `MOSAIC_GUI_OIDC_CLIENT_ID` | The registered client ID. |
 | `MOSAIC_GUI_OIDC_CLIENT_SECRET` | The registered client secret. Supply it in the GUI process environment through private runtime configuration. |
@@ -76,7 +76,7 @@ HTTPS callback, such as `https://localhost:8050/auth/callback`.
 Use the same hostname when opening Dash as you used for the callback. For a
 local test, the HTTPS setup below serves Dash directly at
 `https://localhost:8050/`. An upstream TLS terminator can also provide the
-browser-facing HTTPS URL. Click **Sign in with your corporate account**, then
+browser-facing HTTPS URL. Click **Sign in with Single Sign-On**, then
 check that the **Signed in** screen appears. Refresh to verify the session is
 retained. Click **Sign out**, then refresh again to verify the sign-in screen
 returns. Sign-out ends the Dash session. The identity provider's single

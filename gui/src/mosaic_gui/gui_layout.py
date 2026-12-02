@@ -16,18 +16,18 @@ class GuiLayout:
 
     def create_corporate_layout(self, label: str | None, logout_token: str | None) -> html.Div:
         """
-        Show the corporate sign-in pilot using the existing branded shell.
+        Show Single Sign-On using the existing branded shell.
 
         :param label Verified account label when signed in.
         :param logout_token Form token for ending the current browser session.
 
-        :return Corporate sign-in or session confirmation screen.
+        :return Single Sign-On or session confirmation screen.
         """
         if label is None:
             controls = [
                 html.H2('Sign in to your workspace'),
                 dbc.Button(
-                    'Sign in with your corporate account', href='/auth/login',
+                    'Sign in with Single Sign-On', href='/auth/login',
                     color='primary', className='w-100 sign-in-button', external_link=True,
                 ),
             ]
@@ -122,7 +122,7 @@ class GuiLayout:
         """
         Render the shared sign-in presentation with the selected account controls.
 
-        :param controls Corporate sign-in controls when corporate mode is selected.
+        :param controls Single Sign-On controls when OIDC mode is selected.
 
         :return Branded sign-in screen.
         """

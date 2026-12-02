@@ -45,7 +45,7 @@ class OidcSignIn:
         """
         Hold temporary sign-in attempts and sessions within the GUI worker.
 
-        :param configuration Validated corporate sign-in settings.
+        :param configuration Validated Single Sign-On settings.
         :param ca_bundle Optional PEM trust bundle for provider HTTPS requests.
         """
         self._configuration = configuration
@@ -56,7 +56,7 @@ class OidcSignIn:
 
     def register(self, server: Flask) -> None:
         """
-        Add browser endpoints for corporate sign-in and local sign-out.
+        Add browser endpoints for Single Sign-On and local sign-out.
 
         :param server Flask application serving Dash.
         """
@@ -98,7 +98,7 @@ class OidcSignIn:
                     nonce=pending.nonce, code_verifier=pending.verifier,
                 )
         except (requests.RequestException, ValueError, KeyError, TypeError) as error:
-            current_app.logger.warning('Corporate sign-in discovery failed (%s).', type(error).__name__)
+            current_app.logger.warning('Single Sign-On discovery failed (%s).', type(error).__name__)
             return self._failure(status=502)
 
         attempt_id = token_urlsafe(32)
@@ -139,7 +139,7 @@ class OidcSignIn:
         try:
             session = self._exchange(codes[0], request.args.get('iss'), pending)
         except (OAuthError, JoseError, requests.RequestException, ValueError, KeyError, TypeError) as error:
-            current_app.logger.warning('Corporate sign-in callback failed (%s).', type(error).__name__)
+            current_app.logger.warning('Single Sign-On callback failed (%s).', type(error).__name__)
             return self._failure(clear_pending=True)
 
         session_id = token_urlsafe(32)
@@ -299,8 +299,9 @@ class OidcSignIn:
         :return Generic sign-in error page.
         """
         response = Response(
-            '<!doctype html><title>MOSAIC sign-in</title><p>Corporate sign-in could not be '
-            'completed.</p><a href="/">Return to MOSAIC and try again</a>',
+            '<!doctype html><title>MOSAIC Single Sign-On</title>'
+            '<p>Single Sign-On could not be completed.</p>'
+            '<a href="/">Return to MOSAIC and try again</a>',
             status=status, mimetype='text/html',
         )
         if clear_pending:

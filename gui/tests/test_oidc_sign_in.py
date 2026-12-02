@@ -129,7 +129,7 @@ class TestOidcSignIn(unittest.TestCase):
             """
             return self.browser.get('/_dash-layout', base_url=self.origin).get_json()
 
-        self.assertIn('Sign in with your corporate account', str(read_layout()))
+        self.assertIn('Sign in with Single Sign-On', str(read_layout()))
         query = self._begin()
         self.assertEqual(query['scope'], ['openid'])
         self.assertEqual(query['code_challenge_method'], ['S256'])
@@ -160,7 +160,7 @@ class TestOidcSignIn(unittest.TestCase):
         )
         self.assertEqual(result.status_code, 303)
         self.browser.set_cookie(session_cookie.key, session_cookie.value, domain='localhost')
-        self.assertIn('Sign in with your corporate account', str(read_layout()))
+        self.assertIn('Sign in with Single Sign-On', str(read_layout()))
 
     def test_state_is_bound_to_the_browser_and_checked_before_exchange(self) -> None:
         """
@@ -173,7 +173,9 @@ class TestOidcSignIn(unittest.TestCase):
             query_string={'state': query['state'][0], 'code': 'test-code'},
         )
         self.assertEqual(response.status_code, 400)
-        self.assertEqual(self._finish('wrong-state').status_code, 400)
+        invalid_state = self._finish('wrong-state')
+        self.assertEqual(invalid_state.status_code, 400)
+        self.assertIn('Single Sign-On could not be completed.', invalid_state.get_data(as_text=True))
         self.assertEqual(self.exchanges, [])
 
     def test_invalid_identity_tokens_fail_closed(self) -> None:

@@ -43,7 +43,7 @@ class GuiApplication:
 
             def corporate_layout() -> html.Div:
                 """
-                Render the corporate sign-in screen for the requesting browser.
+                Render the Single Sign-On screen for the requesting browser.
 
                 :return Sign-in screen or confirmation for a verified Dash session.
                 """
